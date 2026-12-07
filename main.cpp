@@ -179,11 +179,37 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs)
     Asm_ClearEvent();
 }
 
+static void DrawGearIcon(Vector2 center, float radius, Color gearCol, Color holeCol)
+{
+    // 1. 畫 8 個齒輪外齒（每隔 45 度）
+    float toothW = radius * 0.34f;
+    float toothH = radius * 2.05f;
+    for (int i = 0; i < 4; i++)
+    {
+        Rectangle rec = {center.x, center.y, toothW, toothH};
+        Vector2 origin = {toothW * 0.5f, toothH * 0.5f};
+        DrawRectanglePro(rec, origin, i * 45.0f, gearCol);
+    }
+
+    // 2. 畫齒輪主體圓盤
+    DrawCircleV(center, radius * 0.76f, gearCol);
+
+    // 3. 畫中心鏤空圓孔
+    DrawCircleV(center, radius * 0.34f, holeCol);
+}
+
 int main()
 {
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+    SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_VSYNC_HINT);
     InitWindow(1280, 800, "Plinko x86 Logic + Raylib");
-    ToggleFullscreen();
+    SetExitKey(0); // 停用 ESC 直接關閉視窗，改用來開關設定選單
+
+    // 2. 取得主螢幕解析度，設定為無邊框滿版全螢幕
+    int monW = GetMonitorWidth(0);
+    int monH = GetMonitorHeight(0);
+    SetWindowPosition(0, 0);
+    SetWindowSize(monW, monH);
+
     SetTargetFPS(60);
 
     Texture2D bgTex = {0};
@@ -204,40 +230,22 @@ int main()
     float slotFlash[COLS] = {0.0f};
     DropVisual ballVis[MAX_BALLS];
     std::vector<std::string> eventLogs;
+    bool showSettings = false;
+    bool quitRequested = false;
+    bool isBorderlessFull = true;
     PushEvent(eventLogs, "Ready! SPACE: Drop, 1-3: Shop");
 
-    while (!WindowShouldClose())
+    while (!WindowShouldClose() && !quitRequested)
     {
         float dt = GetFrameTime();
         int sw = GetScreenWidth();
         int sh = GetScreenHeight();
         Layout L = ComputeLayout(sw, sh);
 
-        if (IsKeyPressed(KEY_F11))
-        {
-            ToggleFullscreen();
-        }
-        if (IsKeyPressed(KEY_LEFT) && spawnCol > 0)
-            spawnCol--;
-        if (IsKeyPressed(KEY_RIGHT) && spawnCol < COLS - 1)
-            spawnCol++;
-        if (IsKeyPressed(KEY_SPACE))
-        {
-            Asm_SpawnBall(spawnCol);
-            PushEvent(eventLogs, TextFormat("Drop x%d at col %d", g_DropCount, spawnCol + 1));
-        }
-        if (IsKeyPressed(KEY_R))
-        {
-            Asm_Init(static_cast<unsigned int>(std::time(nullptr)));
-            for (int i = 0; i < MAX_BALLS; i++)
-                ballVis[i] = DropVisual{};
-            for (int c = 0; c < COLS; c++)
-                slotFlash[c] = 0.0f;
-            eventLogs.clear();
-            PushEvent(eventLogs, "Reset complete.");
-        }
+        // 左下角設定按鈕區域（放在左側欄內部左下角）
+        Rectangle gearBtn = {L.leftPanel.x + 16.0f, L.leftPanel.y + L.leftPanel.height - 54.0f, 38.0f, 38.0f};
 
-        // 商店按鈕矩形（方便鍵盤 1/2/3 與滑鼠點擊共用）
+        // 商店按鈕矩形（移到 if/else 外面，讓點擊偵測與繪圖區都能共用）
         Rectangle shopBoxes[3];
         float itemW = L.rightPanel.width - 32.0f;
         for (int s = 0; s < 3; s++)
@@ -245,83 +253,161 @@ int main()
             shopBoxes[s] = {L.rightPanel.x + 16.0f, L.rightPanel.y + 82.0f + s * 74.0f, itemW, 60.0f};
         }
 
-        int buyChoice = 0;
-        if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1))
-            buyChoice = 1;
-        if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2))
-            buyChoice = 2;
-        if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3))
-            buyChoice = 3;
+        // 設定彈窗與內部兩個按鈕的矩形區域
+        float modalW = 320.0f;
+        float modalH = 220.0f;
+        Rectangle modalBox = {(sw - modalW) * 0.5f, (sh - modalH) * 0.5f, modalW, modalH};
+        Rectangle btnContinue = {modalBox.x + 30.0f, modalBox.y + 72.0f, modalW - 60.0f, 48.0f};
+        Rectangle btnDesktop = {modalBox.x + 30.0f, modalBox.y + 136.0f, modalW - 60.0f, 48.0f};
 
-        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
+        // 按 ESC 或點擊左下角齒輪切換設定選單
+        if (IsKeyPressed(KEY_ESCAPE))
         {
-            Vector2 mp = GetMousePosition();
-            for (int s = 0; s < 3; s++)
+            showSettings = !showSettings;
+        }
+        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(GetMousePosition(), gearBtn))
+        {
+            showSettings = !showSettings;
+        }
+
+        if (showSettings)
+        {
+            // 設定選單開啟時，僅偵測 Continue 與 Back to Desktop 點擊
+            if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
             {
-                if (CheckCollisionPointRec(mp, shopBoxes[s]))
+                Vector2 mp = GetMousePosition();
+                if (CheckCollisionPointRec(mp, btnContinue))
                 {
-                    buyChoice = s + 1;
+                    showSettings = false;
+                }
+                else if (CheckCollisionPointRec(mp, btnDesktop))
+                {
+                    quitRequested = true;
                 }
             }
         }
-
-        if (buyChoice != 0)
+        else
         {
-            Asm_BuyUpgrade(buyChoice);
-            ConsumeAsmEvents(eventLogs);
-        }
-
-        for (int i = 0; i < MAX_BALLS; i++)
-        {
-            if (g_Balls[i].active)
+            if (IsKeyPressed(KEY_F11))
             {
-                ballVis[i].wasActive = true;
-                ballVis[i].lastPrevRow = g_Balls[i].prev_row;
-                ballVis[i].lastPrevCol = g_Balls[i].prev_col;
-                ballVis[i].lastCurrRow = g_Balls[i].curr_row;
-                ballVis[i].lastCurrCol = g_Balls[i].curr_col;
-            }
-        }
-
-        stepTimer += dt;
-        while (stepTimer >= STEP_INTERVAL)
-        {
-            stepTimer -= STEP_INTERVAL;
-            Asm_Step();
-            ConsumeAsmEvents(eventLogs);
-
-            for (int i = 0; i < MAX_BALLS; i++)
-            {
-                if (!g_Balls[i].active && ballVis[i].wasActive)
+                isBorderlessFull = !isBorderlessFull;
+                int monitor = 0;
+                if (isBorderlessFull)
                 {
-                    ballVis[i].wasActive = false;
-                    ballVis[i].exitTimer = EXIT_DURATION;
+                    SetWindowState(FLAG_WINDOW_UNDECORATED);
+                    SetWindowPosition(0, 0);
+                    SetWindowSize(GetMonitorWidth(monitor), GetMonitorHeight(monitor));
+                }
+                else
+                {
+                    ClearWindowState(FLAG_WINDOW_UNDECORATED);
+                    int winW = 1280;
+                    int winH = 800;
+                    SetWindowSize(winW, winH);
+                    SetWindowPosition((GetMonitorWidth(monitor) - winW) / 2, (GetMonitorHeight(monitor) - winH) / 2);
+                }
+            }
 
-                    int landedCol = ballVis[i].lastCurrCol;
-                    if (landedCol >= 0 && landedCol < COLS)
+            if (IsKeyPressed(KEY_LEFT) && spawnCol > 0)
+                spawnCol--;
+            if (IsKeyPressed(KEY_RIGHT) && spawnCol < COLS - 1)
+                spawnCol++;
+            if (IsKeyPressed(KEY_SPACE))
+            {
+                Asm_SpawnBall(spawnCol);
+                PushEvent(eventLogs, TextFormat("Drop x%d at col %d", g_DropCount, spawnCol + 1));
+            }
+            if (IsKeyPressed(KEY_R))
+            {
+                Asm_Init(static_cast<unsigned int>(std::time(nullptr)));
+                for (int i = 0; i < MAX_BALLS; i++)
+                    ballVis[i] = DropVisual{};
+                for (int c = 0; c < COLS; c++)
+                    slotFlash[c] = 0.0f;
+                eventLogs.clear();
+                PushEvent(eventLogs, "Reset complete.");
+            }
+
+            int buyChoice = 0;
+            if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1))
+                buyChoice = 1;
+            if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2))
+                buyChoice = 2;
+            if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3))
+                buyChoice = 3;
+
+            if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
+            {
+                Vector2 mp = GetMousePosition();
+                for (int s = 0; s < 3; s++)
+                {
+                    if (CheckCollisionPointRec(mp, shopBoxes[s]))
                     {
-                        slotFlash[landedCol] = 0.45f;
+                        buyChoice = s + 1;
                     }
                 }
             }
-        }
 
-        for (int c = 0; c < COLS; c++)
-        {
-            if (slotFlash[c] > 0.0f)
+            if (buyChoice != 0)
             {
-                slotFlash[c] -= dt;
-                if (slotFlash[c] < 0.0f)
-                    slotFlash[c] = 0.0f;
+                Asm_BuyUpgrade(buyChoice);
+                ConsumeAsmEvents(eventLogs);
             }
-        }
-        for (int i = 0; i < MAX_BALLS; i++)
-        {
-            if (ballVis[i].exitTimer > 0.0f)
+
+            for (int i = 0; i < MAX_BALLS; i++)
             {
-                ballVis[i].exitTimer -= dt;
-                if (ballVis[i].exitTimer < 0.0f)
-                    ballVis[i].exitTimer = 0.0f;
+                if (g_Balls[i].active)
+                {
+                    ballVis[i].wasActive = true;
+                    ballVis[i].lastPrevRow = g_Balls[i].prev_row;
+                    ballVis[i].lastPrevCol = g_Balls[i].prev_col;
+                    ballVis[i].lastCurrRow = g_Balls[i].curr_row;
+                    ballVis[i].lastCurrCol = g_Balls[i].curr_col;
+                }
+            }
+
+            stepTimer += dt;
+            while (stepTimer >= STEP_INTERVAL)
+            {
+                stepTimer -= STEP_INTERVAL;
+                Asm_Step();
+                ConsumeAsmEvents(eventLogs);
+
+                for (int i = 0; i < MAX_BALLS; i++)
+                {
+                    if (!g_Balls[i].active && ballVis[i].wasActive)
+                    {
+                        ballVis[i].wasActive = false;
+                        ballVis[i].exitTimer = EXIT_DURATION;
+
+                        // 直接讀取組語結算時寫入的最終落點欄位，而非彈跳前的舊欄位
+                        int landedCol = g_Balls[i].curr_col;
+                        ballVis[i].lastCurrCol = landedCol;
+                        if (landedCol >= 0 && landedCol < COLS)
+                        {
+                            slotFlash[landedCol] = 0.45f;
+                        }
+                    }
+                }
+            }
+
+            for (int c = 0; c < COLS; c++)
+            {
+                if (slotFlash[c] > 0.0f)
+                {
+                    slotFlash[c] -= dt;
+                    if (slotFlash[c] < 0.0f)
+                        slotFlash[c] = 0.0f;
+                }
+            }
+            for (int i = 0; i < MAX_BALLS; i++)
+            {
+                if (ballVis[i].exitTimer > 0.0f)
+                {
+                    ballVis[i].exitTimer -= dt;
+                    if (ballVis[i].exitTimer < 0.0f)
+                        ballVis[i].exitTimer = 0.0f;
+                }
             }
         }
 
@@ -351,12 +437,24 @@ int main()
         float logY = L.leftPanel.y + 52.0f;
         for (size_t k = 0; k < eventLogs.size(); k++)
         {
-            if (logY > L.leftPanel.y + L.leftPanel.height - 28.0f)
+            if (logY > L.leftPanel.y + L.leftPanel.height - 72.0f) // 預留底部給設定按鈕
                 break;
             Color c = (k == 0) ? RAYWHITE : Color{170, 180, 200, 220};
             DrawText(eventLogs[k].c_str(), static_cast<int>(L.leftPanel.x + 16), static_cast<int>(logY), 16, c);
             logY += 24.0f;
         }
+
+        // 繪製左下角設定按鈕與齒輪圖示
+        bool gearHover = CheckCollisionPointRec(GetMousePosition(), gearBtn);
+        Color gearBtnBg = gearHover ? Color{45, 58, 86, 245} : Color{28, 35, 54, 235};
+        Color gearBtnBorder = gearHover ? GOLD : Color{95, 110, 145, 255};
+        DrawRectangleRec(gearBtn, gearBtnBg);
+        DrawRectangleLinesEx(gearBtn, 2.0f, gearBtnBorder);
+        DrawGearIcon(
+            {gearBtn.x + gearBtn.width * 0.5f, gearBtn.y + gearBtn.height * 0.5f},
+            11.0f,
+            gearHover ? GOLD : LIGHTGRAY,
+            gearBtnBg);
 
         // 中欄：彈珠台主面板
         DrawRectangleRec(L.centerPanel, Color{20, 24, 38, 205});
@@ -498,6 +596,36 @@ int main()
 
             DrawText(names[s], static_cast<int>(shopBoxes[s].x + 12), static_cast<int>(shopBoxes[s].y + 10), 16, RAYWHITE);
             DrawText(TextFormat("Cost: %d", g_ShopCosts[s]), static_cast<int>(shopBoxes[s].x + 12), static_cast<int>(shopBoxes[s].y + 34), 15, canAfford ? GOLD : LIGHTGRAY);
+        }
+
+        // 設定選單彈出視窗（最上層繪製）
+        if (showSettings)
+        {
+            DrawRectangle(0, 0, sw, sh, Color{0, 0, 0, 165});
+            DrawRectangleRec(modalBox, Color{22, 27, 42, 250});
+            DrawRectangleLinesEx(modalBox, 2.5f, GOLD);
+
+            const char *title = "SETTINGS";
+            int titleW = MeasureText(title, 24);
+            DrawText(title, static_cast<int>(modalBox.x + (modalW - titleW) * 0.5f), static_cast<int>(modalBox.y + 22.0f), 24, GOLD);
+
+            Vector2 mp = GetMousePosition();
+
+            // Continue 按鈕
+            bool hoverCont = CheckCollisionPointRec(mp, btnContinue);
+            DrawRectangleRec(btnContinue, hoverCont ? Color{48, 66, 98, 255} : Color{34, 44, 68, 255});
+            DrawRectangleLinesEx(btnContinue, 2.0f, hoverCont ? SKYBLUE : Color{110, 125, 160, 255});
+            const char *txtCont = "Continue";
+            int contW = MeasureText(txtCont, 20);
+            DrawText(txtCont, static_cast<int>(btnContinue.x + (btnContinue.width - contW) * 0.5f), static_cast<int>(btnContinue.y + 14.0f), 20, RAYWHITE);
+
+            // Back to Desktop 按鈕
+            bool hoverDesk = CheckCollisionPointRec(mp, btnDesktop);
+            DrawRectangleRec(btnDesktop, hoverDesk ? Color{110, 42, 48, 255} : Color{72, 32, 38, 255});
+            DrawRectangleLinesEx(btnDesktop, 2.0f, hoverDesk ? RED : Color{160, 90, 95, 255});
+            const char *txtDesk = "Back to Desktop";
+            int deskW = MeasureText(txtDesk, 20);
+            DrawText(txtDesk, static_cast<int>(btnDesktop.x + (btnDesktop.width - deskW) * 0.5f), static_cast<int>(btnDesktop.y + 14.0f), 20, RAYWHITE);
         }
 
         EndDrawing();

@@ -37,7 +37,17 @@ g_LastEventVal   dd 0
 g_ShopCosts      dd 30, 45, 50
 
 ; 底部 9 個槽位的得分表
-g_SlotValues     dd 2, 5, 10, 15, 30, 15, 10, 5, 2
+g_SlotValues     dd 2, 5, 10, 25, 100, 25, 10, 5, 2
+
+; 盤面釘子往右彈跳權重表（8 列 x 9 欄 = 72 dwords，數值 0..100）
+g_PinRightWeights dd 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 0
+                  dd 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 1
+                  dd 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 2
+                  dd 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 3
+                  dd 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 4
+                  dd 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 5
+                  dd 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 6
+                  dd 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 7
 
 ; 盤面釘子陣列（8 * 9 = 72 dwords）
 g_BoardPins      times PIN_COUNT dd 0
@@ -107,7 +117,7 @@ SpawnBallAt:
     jmp .spawn_end
 
 .put_ball:
-    mov dword [rsi + 0], 1        ; active = 1
+    mov dword [rsi + 0], 2        ; active = 1
     mov [rsi + 4], eax            ; prev_row = row
     mov [rsi + 8], ebx            ; prev_col = col
     mov [rsi + 12], eax           ; curr_row = row
@@ -160,9 +170,9 @@ Asm_Init:
     mov dword [rdi + 0], 2
     mov dword [rdi + 4], 5
     mov dword [rdi + 8], 10
-    mov dword [rdi + 12], 15
-    mov dword [rdi + 16], 30
-    mov dword [rdi + 20], 15
+    mov dword [rdi + 12], 25
+    mov dword [rdi + 16], 100
+    mov dword [rdi + 20], 25
     mov dword [rdi + 24], 10
     mov dword [rdi + 28], 5
     mov dword [rdi + 32], 2
@@ -245,8 +255,8 @@ Asm_Step:
     cmp rcx, MAX_BALLS
     jge .step_done
 
-    cmp dword [rsi + 0], 0        ; active?
-    je .next_ball
+    cmp dword [rsi + 0], 1        ; active?
+    jne .next_ball
 
     ; 備份 curr -> prev
     mov eax, [rsi + 12]           ; curr_row
@@ -258,13 +268,39 @@ Asm_Step:
     inc eax                       ; new_row = curr_row + 1
     mov [rsi + 12], eax
 
-    ; 亂數決定往左(-1)或往右(+1)
+    ; 1. 計算彈珠撞擊前所在格子的索引：prev_row * 9 + prev_col
+    mov eax, [rsi + 4]            ; eax = prev_row
+    imul eax, COLS                ; eax = prev_row * 9
+    add eax, [rsi + 8]            ; eax = prev_row * 9 + prev_col
+
+    ; 2. 查表取得該格往右權重 (0..100)
+    lea rdi, [rel g_PinRightWeights]
+    movsxd r8, eax
+    mov r9d, [rdi + r8*4]         ; r9d = 往右權重
+
+    ; 3. 產生 0..99 亂數放入 EDX
     push rcx
     call NextRand
     pop rcx
-    and eax, 1
-    cmp eax, 0
-    jne .go_right
+    xor edx, edx
+    mov r8d, 100
+    div r8d                       ; edx = 0..99
+
+    ; 4. 12% 機率垂直下墜（curr_col 不變，打破奇偶鎖定）
+    cmp edx, 12
+    jl .clamp_col
+
+    ; 5. 依權重計算往右門檻：12 + (權重 * 88) / 100
+    imul r9d, 88
+    mov eax, r9d
+    mov r10d, edx                 ; r10d 暫存亂數
+    xor edx, edx
+    mov r8d, 100
+    div r8d                       ; eax = (權重 * 88) / 100
+    add eax, 12                   ; eax = 往右門檻值
+
+    cmp r10d, eax
+    jl .go_right
 
 .go_left:
     dec ebx
@@ -345,6 +381,20 @@ Asm_Step:
     jmp .ball_loop
 
 .step_done:
+    lea rsi, [rel g_Balls]
+    xor rcx, rcx
+.activate_new_loop:
+    cmp rcx, MAX_BALLS
+    jge .step_exit
+    cmp dword [rsi + 0], 2
+    jne .next_activate
+    mov dword [rsi + 0], 1
+.next_activate:
+    add rsi, BALL_SIZE
+    inc rcx
+    jmp .activate_new_loop
+
+.step_exit:
     add rsp, 40
     pop rdi
     pop rsi
