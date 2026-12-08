@@ -8,8 +8,10 @@ extern "C"
     extern int g_SlotValues[9];
     extern int g_BoardPins[8 * 9];
     extern int g_ShopCosts[3];
-    extern int g_LastEventCode;
-    extern int g_LastEventVal;
+    extern int g_ShopCosts[3];
+    extern int g_EventCount;
+    extern int g_EventCodes[64];
+    extern int g_EventVals[64];
 
     struct BallState
     {

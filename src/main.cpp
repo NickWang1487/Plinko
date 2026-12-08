@@ -16,33 +16,42 @@ static void PushEvent(std::vector<std::string> &logs, const std::string &msg)
 
 static void ConsumeAsmEvents(std::vector<std::string> &logs)
 {
-    if (g_LastEventCode == 0)
+    int count = g_EventCount;
+    if (count <= 0)
         return;
+    if (count > 64)
+        count = 64;
 
-    if (g_LastEventCode == 1)
+    for (int i = 0; i < count; i++)
     {
-        PushEvent(logs, TextFormat("Slot +%d pts (Score: %d)", g_LastEventVal, g_Score));
-    }
-    else if (g_LastEventCode == 2)
-    {
-        PushEvent(logs, "SPLIT PIN triggered!");
-    }
-    else if (g_LastEventCode == 3)
-    {
-        PushEvent(logs, TextFormat("Coin Pin +%d pts!", g_LastEventVal));
-    }
-    else if (g_LastEventCode == 4)
-    {
-        if (g_LastEventVal == 1)
-            PushEvent(logs, "Upgrade: Slot +2!");
-        else if (g_LastEventVal == 2)
-            PushEvent(logs, "Upgrade: +1 Split Pin!");
-        else if (g_LastEventVal == 3)
-            PushEvent(logs, TextFormat("Upgrade: Drop x%d!", g_DropCount));
-    }
-    else if (g_LastEventCode == 5)
-    {
-        PushEvent(logs, TextFormat("Need %d pts!", g_LastEventVal));
+        int code = g_EventCodes[i];
+        int val = g_EventVals[i];
+
+        if (code == 1)
+        {
+            PushEvent(logs, TextFormat("Slot +%d pts (Score: %d)", val, g_Score));
+        }
+        else if (code == 2)
+        {
+            PushEvent(logs, "SPLIT PIN triggered!");
+        }
+        else if (code == 3)
+        {
+            PushEvent(logs, TextFormat("Coin Pin +%d pts!", val));
+        }
+        else if (code == 4)
+        {
+            if (val == 1)
+                PushEvent(logs, "Upgrade: Slot +2!");
+            else if (val == 2)
+                PushEvent(logs, "Upgrade: +1 Split Pin!");
+            else if (val == 3)
+                PushEvent(logs, TextFormat("Upgrade: Drop x%d!", g_DropCount));
+        }
+        else if (code == 5)
+        {
+            PushEvent(logs, TextFormat("Need %d pts!", val));
+        }
     }
 
     Asm_ClearEvent();
@@ -91,6 +100,9 @@ int main()
 
     float slotFlash[COLS] = {0.0f};
     DropVisual ballVis[MAX_BALLS];
+    std::vector<ExitEffect> exitEffects;
+    float fireCooldown = 0.0f;
+    constexpr float FIRE_INTERVAL = 0.10f; // 按住空白鍵每秒穩定發射 10 次
     std::vector<std::string> eventLogs;
     bool showSettings = false;
     bool quitRequested = false;
@@ -110,8 +122,7 @@ int main()
         ui.spawnCol = spawnCol;
         ui.exitDuration = EXIT_DURATION;
         ui.showSettings = showSettings;
-        ui.gearBtn = {L.leftPanel.x + 16.0f, L.leftPanel.y + L.leftPanel.height - 54.0f, 38.0f, 38.0f};
-
+        ui.gearBtn = L.gearBtn;
         float modalW = 320.0f;
         float modalH = 220.0f;
         ui.modalBox = {(sw - modalW) * 0.5f, (sh - modalH) * 0.5f, modalW, modalH};
@@ -124,6 +135,22 @@ int main()
             ui.shopBoxes[s] = {L.rightPanel.x + 16.0f, L.rightPanel.y + 82.0f + s * 74.0f, itemW, 60.0f};
         }
 
+        if (fireCooldown > 0.0f)
+        {
+            fireCooldown -= dt;
+        }
+        if (IsKeyPressed(KEY_SPACE))
+        {
+            Asm_SpawnBall(spawnCol);
+            PushEvent(eventLogs, TextFormat("Drop x%d at col %d", g_DropCount, spawnCol + 1));
+            fireCooldown = FIRE_INTERVAL;
+        }
+        else if (IsKeyDown(KEY_SPACE) && fireCooldown <= 0.0f)
+        {
+            Asm_SpawnBall(spawnCol);
+            PushEvent(eventLogs, TextFormat("Drop x%d at col %d", g_DropCount, spawnCol + 1));
+            fireCooldown += FIRE_INTERVAL;
+        }
         if (IsKeyPressed(KEY_ESCAPE))
         {
             showSettings = !showSettings;
@@ -232,10 +259,11 @@ int main()
                     if (g_Balls[i].active == 0 && ballVis[i].wasActive)
                     {
                         ballVis[i].wasActive = false;
-                        ballVis[i].exitTimer = EXIT_DURATION;
 
+                        int startCol = ballVis[i].lastCurrCol;
                         int landedCol = g_Balls[i].curr_col;
-                        ballVis[i].lastCurrCol = landedCol;
+                        exitEffects.push_back(ExitEffect{startCol, landedCol, EXIT_DURATION});
+
                         if (landedCol >= 0 && landedCol < COLS)
                         {
                             slotFlash[landedCol] = 0.45f;
@@ -253,13 +281,16 @@ int main()
                         slotFlash[c] = 0.0f;
                 }
             }
-            for (int i = 0; i < MAX_BALLS; i++)
+            for (size_t i = 0; i < exitEffects.size();)
             {
-                if (ballVis[i].exitTimer > 0.0f)
+                exitEffects[i].timer -= dt;
+                if (exitEffects[i].timer <= 0.0f)
                 {
-                    ballVis[i].exitTimer -= dt;
-                    if (ballVis[i].exitTimer < 0.0f)
-                        ballVis[i].exitTimer = 0.0f;
+                    exitEffects.erase(exitEffects.begin() + i);
+                }
+                else
+                {
+                    i++;
                 }
             }
         }
@@ -271,7 +302,7 @@ int main()
         if (ui.alpha > 1.0f)
             ui.alpha = 1.0f;
 
-        RenderGameFrame(sw, sh, L, ui, hasBg, bgTex, eventLogs, slotFlash, ballVis);
+        RenderGameFrame(sw, sh, L, ui, hasBg, bgTex, eventLogs, slotFlash, exitEffects);
     }
 
     if (hasCustomFont)

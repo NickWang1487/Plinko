@@ -15,8 +15,9 @@ extern g_Score
 extern g_ActiveBalls
 extern g_DropCount
 extern g_RngSeed
-extern g_LastEventCode
-extern g_LastEventVal
+extern g_EventCount
+extern g_EventCodes
+extern g_EventVals
 extern g_ShopCosts
 extern g_SlotValues
 extern g_PinRightWeights
@@ -97,11 +98,37 @@ SpawnBallAt:
     ret
 
 ; ---------------------------------------------------------
+; 內部輔助：將事件推入佇列 (EAX = code, EDX = val)
+; ---------------------------------------------------------
+PushAsmEvent:
+    push rbx
+    push rcx
+    push rsi
+
+    mov ecx, [rel g_EventCount]
+    cmp ecx, 64
+    jge .queue_full               ; 佇列已滿則安全略過
+
+    movsxd rbx, ecx
+    lea rsi, [rel g_EventCodes]
+    mov [rsi + rbx*4], eax
+    lea rsi, [rel g_EventVals]
+    mov [rsi + rbx*4], edx
+
+    inc ecx
+    mov [rel g_EventCount], ecx
+
+.queue_full:
+    pop rsi
+    pop rcx
+    pop rbx
+    ret
+
+; ---------------------------------------------------------
 ; void Asm_ClearEvent(void)
 ; ---------------------------------------------------------
 Asm_ClearEvent:
-    mov dword [rel g_LastEventCode], 0
-    mov dword [rel g_LastEventVal], 0
+    mov dword [rel g_EventCount], 0
     ret
 
 ; ---------------------------------------------------------
@@ -122,8 +149,8 @@ Asm_Init:
     mov dword [rel g_Score], 100
     mov dword [rel g_ActiveBalls], 0
     mov dword [rel g_DropCount], 1
-    mov dword [rel g_LastEventCode], 0
-    mov dword [rel g_LastEventVal], 0
+    mov dword [rel g_EventCount], 0
+    mov dword [rel g_EventVals], 0
 
     lea rdi, [rel g_ShopCosts]
     mov dword [rdi + 0], 30
@@ -321,15 +348,17 @@ Asm_Step:
     push rcx
     mov eax, [rsi + 12]
     call SpawnBallAt
-    mov dword [rel g_LastEventCode], 2
-    mov dword [rel g_LastEventVal], 1
+    mov eax, 2
+    mov edx, 1
+    call PushAsmEvent
     pop rcx
     jmp .next_ball
 
 .hit_coin_pin:
     add dword [rel g_Score], 3
-    add dword [rel g_LastEventVal], 3
-    mov dword [rel g_LastEventCode], 3
+    mov eax, 3
+    mov edx, 3
+    call PushAsmEvent
     jmp .next_ball
 
 .land_in_slot:
@@ -337,8 +366,9 @@ Asm_Step:
     movsxd rdx, ebx
     mov eax, [rdi + rdx*4]
     add [rel g_Score], eax
-    mov [rel g_LastEventVal], eax
-    mov dword [rel g_LastEventCode], 1
+    mov edx, eax                  ; EDX = 獲得分數
+    mov eax, 1                    ; EAX = 事件代碼 1（進槽得分）
+    call PushAsmEvent
 
     mov dword [rsi + 0], 0
     dec dword [rel g_ActiveBalls]
@@ -417,8 +447,10 @@ Asm_BuyUpgrade:
     inc rcx
     cmp rcx, COLS
     jl .boost_loop
-    mov dword [rel g_LastEventCode], 4
-    mov dword [rel g_LastEventVal], 1
+
+    mov eax, 4
+    mov edx, 1
+    call PushAsmEvent
     jmp .buy_success
 
 .upg_split_pin:
@@ -439,8 +471,9 @@ Asm_BuyUpgrade:
 
 .set_new_split:
     mov dword [rdi + rcx*4], PIN_SPLIT
-    mov dword [rel g_LastEventCode], 4
-    mov dword [rel g_LastEventVal], 2
+    mov eax, 4
+    mov edx, 2
+    call PushAsmEvent
     jmp .buy_success
 
 .upg_multi_drop:
@@ -450,13 +483,15 @@ Asm_BuyUpgrade:
     inc eax
     mov [rel g_DropCount], eax
 .cap_drop:
-    mov dword [rel g_LastEventCode], 4
-    mov dword [rel g_LastEventVal], 3
+    mov eax, 4
+    mov edx, 3
+    call PushAsmEvent
     jmp .buy_success
 
 .not_enough_money:
-    mov dword [rel g_LastEventCode], 5
-    mov dword [rel g_LastEventVal], ebx
+    mov eax, 5
+    mov edx, ebx
+    call PushAsmEvent
     xor eax, eax
     jmp .buy_exit
 

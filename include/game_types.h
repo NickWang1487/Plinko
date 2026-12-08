@@ -17,6 +17,9 @@ struct Layout
     Rectangle centerPanel;
     Rectangle rightPanel;
     Rectangle boardArea;
+    Rectangle eventArtBox; // 【新增】事件／關卡圖案預留框
+    Rectangle controlsBox; // 【新增】操作教學卡片區
+    Rectangle gearBtn;     // 【新增】左下角設定按鈕區
     float cellW;
     float cellH;
     float slotY;
@@ -30,7 +33,14 @@ struct DropVisual
     int lastPrevCol = 0;
     int lastCurrRow = 0;
     int lastCurrCol = 0;
-    float exitTimer = 0.0f;
+};
+
+// 獨立的進洞滑入與淡出動畫物件（不受 MAX_BALLS 陣列索引回收影響）
+struct ExitEffect
+{
+    int startCol;
+    int endCol;
+    float timer;
 };
 
 struct UIState
@@ -55,4 +65,4 @@ void RenderGameFrame(
     bool hasBg, Texture2D bgTex,
     const std::vector<std::string> &eventLogs,
     const float slotFlash[COLS],
-    const DropVisual ballVis[MAX_BALLS]);
+    const std::vector<ExitEffect> &exitEffects);

@@ -10,8 +10,9 @@ global g_Score
 global g_ActiveBalls
 global g_DropCount
 global g_RngSeed
-global g_LastEventCode
-global g_LastEventVal
+global g_EventCount
+global g_EventCodes
+global g_EventVals
 global g_ShopCosts
 global g_SlotValues
 global g_PinRightWeights
@@ -24,8 +25,9 @@ g_DropCount      dd 1
 g_RngSeed        dd 123456789h
 
 ; 事件回報給 C++（0=無, 1=進槽得分, 2=觸發分裂, 3=金幣釘, 4=購買升級, 5=錢不夠）
-g_LastEventCode  dd 0
-g_LastEventVal   dd 0
+g_EventCount     dd 0
+g_EventCodes     times 64 dd 0
+g_EventVals      times 64 dd 0
 
 ; 商店三項商品價格：[0]=槽位加分, [1]=增設分裂釘, [2]=連發數量+1
 g_ShopCosts      dd 30, 45, 50
