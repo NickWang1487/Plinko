@@ -4,12 +4,19 @@ setlocal
 set RAYLIB_DIR=C:\raylib
 set OUT_EXE=plinko.exe
 
-echo [1/2] Assembling logic.asm (x86_64 win64)...
-nasm -f win64 logic.asm -o logic.obj
+if not exist build mkdir build
+
+echo [1/3] Assembling asm/board_data.asm...
+nasm -f win64 asm/board_data.asm -o build/board_data.obj
 if errorlevel 1 goto :fail
 
-echo [2/2] Compiling main.cpp and linking with Raylib...
-g++ main.cpp logic.obj -o %OUT_EXE% ^
+echo [2/3] Assembling asm/physics.asm...
+nasm -f win64 asm/physics.asm -o build/physics.obj
+if errorlevel 1 goto :fail
+
+echo [3/3] Compiling src/*.cpp and linking with Raylib...
+g++ src/main.cpp src/renderer.cpp build/board_data.obj build/physics.obj -o %OUT_EXE% ^
+    -Iinclude ^
     -I"%RAYLIB_DIR%\include" ^
     -L"%RAYLIB_DIR%\lib" ^
     -lraylib -lopengl32 -lgdi32 -lwinmm

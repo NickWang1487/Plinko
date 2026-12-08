@@ -1,6 +1,4 @@
-; NASM 64-bit (win64) + MinGW-w64
-; 單顆彈珠結構（每顆 20 bytes = 5 * 4 bytes）
-; +0: active, +4: prev_row, +8: prev_col, +12: curr_row, +16: curr_col
+; NASM 64-bit (win64) - 物理步進、權重判定與商店邏輯
 
 %define MAX_BALLS 128
 %define ROWS      8
@@ -8,52 +6,22 @@
 %define BALL_SIZE 20
 %define PIN_COUNT (ROWS * COLS)
 
-; 釘子型別
 %define PIN_NORMAL 0
 %define PIN_SPLIT  1
 %define PIN_COIN   2
 
-section .data
-global g_Score
-global g_ActiveBalls
-global g_DropCount
-global g_SlotValues
-global g_BoardPins
-global g_Balls
-global g_ShopCosts
-global g_LastEventCode
-global g_LastEventVal
-
-g_Score          dd 100            ; 初始給 100 分方便直接測試商店扣錢
-g_ActiveBalls    dd 0
-g_DropCount      dd 1              ; 每次投彈幾顆（可透過商店升級）
-g_RngSeed        dd 123456789h
-
-; 事件回報給 C++（0=無, 1=進槽得分, 2=觸發分裂, 3=金幣釘, 4=購買升級, 5=錢不夠）
-g_LastEventCode  dd 0
-g_LastEventVal   dd 0
-
-; 商店三項商品的目前價格：[0]=槽位加分, [1]=增設分裂釘, [2]=連發數量+1
-g_ShopCosts      dd 30, 45, 50
-
-; 底部 9 個槽位的得分表
-g_SlotValues     dd 2, 5, 10, 25, 100, 25, 10, 5, 2
-
-; 盤面釘子往右彈跳權重表（8 列 x 9 欄 = 72 dwords，數值 0..100）
-g_PinRightWeights dd 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 0
-                  dd 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 1
-                  dd 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 2
-                  dd 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 3
-                  dd 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 4
-                  dd 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 5
-                  dd 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 6
-                  dd 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 7
-
-; 盤面釘子陣列（8 * 9 = 72 dwords）
-g_BoardPins      times PIN_COUNT dd 0
-
-; 彈珠陣列（128 * 5 dwords）
-g_Balls          times (MAX_BALLS * 5) dd 0
+; 匯入 board_data.asm 定義的資料
+extern g_Score
+extern g_ActiveBalls
+extern g_DropCount
+extern g_RngSeed
+extern g_LastEventCode
+extern g_LastEventVal
+extern g_ShopCosts
+extern g_SlotValues
+extern g_PinRightWeights
+extern g_BoardPins
+extern g_Balls
 
 section .text
 global Asm_Init
@@ -77,14 +45,13 @@ NextRand:
     ret
 
 ; ---------------------------------------------------------
-; 內部輔助：在指定 (row=EAX, col=EBX) 生成一顆彈珠
+; 內部輔助：在指定 (row=EAX, col=EBX) 生成一顆彈珠（狀態設為 2）
 ; ---------------------------------------------------------
 SpawnBallAt:
     push rbx
     push rcx
     push rsi
 
-    ; 限制 row 在 0..ROWS-1
     cmp eax, 0
     jge .r_min_ok
     xor eax, eax
@@ -94,7 +61,6 @@ SpawnBallAt:
     mov eax, ROWS - 1
 .r_max_ok:
 
-    ; 限制 col 在 0..COLS-1
     cmp ebx, 0
     jge .c_min_ok
     xor ebx, ebx
@@ -117,11 +83,11 @@ SpawnBallAt:
     jmp .spawn_end
 
 .put_ball:
-    mov dword [rsi + 0], 2        ; active = 1
-    mov [rsi + 4], eax            ; prev_row = row
-    mov [rsi + 8], ebx            ; prev_col = col
-    mov [rsi + 12], eax           ; curr_row = row
-    mov [rsi + 16], ebx           ; curr_col = col
+    mov dword [rsi + 0], 2        ; active = 2（本幀不重複移動，幀末轉為 1）
+    mov [rsi + 4], eax            ; prev_row
+    mov [rsi + 8], ebx            ; prev_col
+    mov [rsi + 12], eax           ; curr_row
+    mov [rsi + 16], ebx           ; curr_col
     inc dword [rel g_ActiveBalls]
 
 .spawn_end:
@@ -159,13 +125,11 @@ Asm_Init:
     mov dword [rel g_LastEventCode], 0
     mov dword [rel g_LastEventVal], 0
 
-    ; 重設商店價格
     lea rdi, [rel g_ShopCosts]
     mov dword [rdi + 0], 30
     mov dword [rdi + 4], 45
     mov dword [rdi + 8], 50
 
-    ; 重設槽位數值
     lea rdi, [rel g_SlotValues]
     mov dword [rdi + 0], 2
     mov dword [rdi + 4], 5
@@ -177,25 +141,21 @@ Asm_Init:
     mov dword [rdi + 28], 5
     mov dword [rdi + 32], 2
 
-    ; 清空 g_Balls 陣列
     lea rdi, [rel g_Balls]
     mov rcx, MAX_BALLS * 5
     xor eax, eax
     rep stosd
 
-    ; 初始化釘子盤面（預設全為 PIN_NORMAL，再放幾顆初始分裂釘與金幣釘）
     lea rdi, [rel g_BoardPins]
     mov rcx, PIN_COUNT
     xor eax, eax
     rep stosd
 
-    ; 放 3 顆初始分裂釘（row=2, col=4; row=4, col=2; row=4, col=6）
     lea rdi, [rel g_BoardPins]
     mov dword [rdi + (2 * COLS + 4) * 4], PIN_SPLIT
     mov dword [rdi + (4 * COLS + 2) * 4], PIN_SPLIT
     mov dword [rdi + (4 * COLS + 6) * 4], PIN_SPLIT
 
-    ; 放 2 顆初始金幣釘（row=3, col=3; row=3, col=5）
     mov dword [rdi + (3 * COLS + 3) * 4], PIN_COIN
     mov dword [rdi + (3 * COLS + 5) * 4], PIN_COIN
 
@@ -206,7 +166,6 @@ Asm_Init:
 
 ; ---------------------------------------------------------
 ; void Asm_SpawnBall(int start_col) -> ECX = start_col
-; 依據 g_DropCount 一次投出 1..N 顆彈珠
 ; ---------------------------------------------------------
 Asm_SpawnBall:
     push rbp
@@ -214,7 +173,7 @@ Asm_SpawnBall:
     push rbx
     push rdi
 
-    mov ebx, ecx                ; EBX = start_col
+    mov ebx, ecx
     mov edi, [rel g_DropCount]
     cmp edi, 1
     jge .cnt_ok
@@ -225,13 +184,28 @@ Asm_SpawnBall:
     test edi, edi
     jle .drop_done
 
-    xor eax, eax                ; row = 0
+    xor eax, eax
     call SpawnBallAt
 
     dec edi
     jmp .drop_loop
 
 .drop_done:
+    ; 將剛投出的彈珠 (active == 2) 立即轉為 1
+    lea rdi, [rel g_Balls]
+    xor rcx, rcx
+.activate_spawned:
+    cmp rcx, MAX_BALLS
+    jge .spawn_func_end
+    cmp dword [rdi + 0], 2
+    jne .next_spawned
+    mov dword [rdi + 0], 1
+.next_spawned:
+    add rdi, BALL_SIZE
+    inc rcx
+    jmp .activate_spawned
+
+.spawn_func_end:
     pop rdi
     pop rbx
     pop rbp
@@ -249,55 +223,53 @@ Asm_Step:
     sub rsp, 40
 
     lea rsi, [rel g_Balls]
-    xor rcx, rcx                ; i = 0
+    xor rcx, rcx
 
 .ball_loop:
     cmp rcx, MAX_BALLS
     jge .step_done
 
-    cmp dword [rsi + 0], 1        ; active?
+    cmp dword [rsi + 0], 1        ; 只移動 active == 1 的彈珠
     jne .next_ball
 
     ; 備份 curr -> prev
-    mov eax, [rsi + 12]           ; curr_row
-    mov [rsi + 4], eax            ; prev_row = curr_row
-    mov ebx, [rsi + 16]           ; curr_col
-    mov [rsi + 8], ebx            ; prev_col = curr_col
+    mov eax, [rsi + 12]
+    mov [rsi + 4], eax
+    mov ebx, [rsi + 16]
+    mov [rsi + 8], ebx
 
     ; 往下走 1 層
-    inc eax                       ; new_row = curr_row + 1
+    inc eax
     mov [rsi + 12], eax
 
-    ; 1. 計算彈珠撞擊前所在格子的索引：prev_row * 9 + prev_col
-    mov eax, [rsi + 4]            ; eax = prev_row
-    imul eax, COLS                ; eax = prev_row * 9
-    add eax, [rsi + 8]            ; eax = prev_row * 9 + prev_col
-
-    ; 2. 查表取得該格往右權重 (0..100)
+    ; 1. 取得該格往右權重 g_PinRightWeights[prev_row * 9 + prev_col]
+    mov eax, [rsi + 4]
+    imul eax, COLS
+    add eax, [rsi + 8]
     lea rdi, [rel g_PinRightWeights]
     movsxd r8, eax
-    mov r9d, [rdi + r8*4]         ; r9d = 往右權重
+    mov r9d, [rdi + r8*4]
 
-    ; 3. 產生 0..99 亂數放入 EDX
+    ; 2. 產生 0..99 亂數
     push rcx
     call NextRand
     pop rcx
     xor edx, edx
     mov r8d, 100
-    div r8d                       ; edx = 0..99
+    div r8d                       ; EDX = 0..99
 
-    ; 4. 12% 機率垂直下墜（curr_col 不變，打破奇偶鎖定）
+    ; 3. 12% 機率垂直直落
     cmp edx, 12
     jl .clamp_col
 
-    ; 5. 依權重計算往右門檻：12 + (權重 * 88) / 100
+    ; 4. 依權重計算往右門檻：12 + (權重 * 88) / 100
     imul r9d, 88
     mov eax, r9d
-    mov r10d, edx                 ; r10d 暫存亂數
+    mov r10d, edx
     xor edx, edx
     mov r8d, 100
-    div r8d                       ; eax = (權重 * 88) / 100
-    add eax, 12                   ; eax = 往右門檻值
+    div r8d
+    add eax, 12
 
     cmp r10d, eax
     jl .go_right
@@ -321,21 +293,21 @@ Asm_Step:
     mov ebx, COLS - 1
 
 .store_col:
-    mov [rsi + 16], ebx           ; curr_col = ebx
+    mov [rsi + 16], ebx
 
-    ; 檢查是否掉到底部槽位（curr_row >= ROWS）
+    ; 檢查是否掉到底部槽位
     mov eax, [rsi + 12]
     cmp eax, ROWS
     jge .land_in_slot
 
-    ; 還在盤面內（0 <= row < ROWS）：檢查該格釘子效果
+    ; 檢查釘子效果
     lea rdi, [rel g_BoardPins]
-    mov eax, [rsi + 12]           ; row
+    mov eax, [rsi + 12]
     mov edx, COLS
-    mul edx                       ; EAX = row * COLS
-    add eax, ebx                  ; EAX = row * COLS + col
+    mul edx
+    add eax, ebx
     movsxd rdx, eax
-    mov eax, [rdi + rdx*4]        ; pin type
+    mov eax, [rdi + rdx*4]
 
     cmp eax, PIN_SPLIT
     je .hit_split_pin
@@ -346,10 +318,8 @@ Asm_Step:
     jmp .next_ball
 
 .hit_split_pin:
-    ; 在目前位置 (curr_row, curr_col) 再多生 1 顆彈珠
     push rcx
     mov eax, [rsi + 12]
-    ; ebx 已是 curr_col
     call SpawnBallAt
     mov dword [rel g_LastEventCode], 2
     mov dword [rel g_LastEventVal], 1
@@ -363,7 +333,6 @@ Asm_Step:
     jmp .next_ball
 
 .land_in_slot:
-    ; 掉入槽位：查 g_SlotValues[ebx] 加分
     lea rdi, [rel g_SlotValues]
     movsxd rdx, ebx
     mov eax, [rdi + rdx*4]
@@ -371,7 +340,6 @@ Asm_Step:
     mov [rel g_LastEventVal], eax
     mov dword [rel g_LastEventCode], 1
 
-    ; 回收這顆彈珠
     mov dword [rsi + 0], 0
     dec dword [rel g_ActiveBalls]
 
@@ -381,6 +349,7 @@ Asm_Step:
     jmp .ball_loop
 
 .step_done:
+    ; 將本幀新分裂出的彈珠 (active == 2) 轉為 1
     lea rsi, [rel g_Balls]
     xor rcx, rcx
 .activate_new_loop:
@@ -404,7 +373,6 @@ Asm_Step:
 
 ; ---------------------------------------------------------
 ; int Asm_BuyUpgrade(int item_id) -> ECX = item_id (1, 2, 3)
-; 回傳：EAX = 1 成功扣款升級，EAX = 0 失敗（錢不夠或無效項目）
 ; ---------------------------------------------------------
 Asm_BuyUpgrade:
     push rbp
@@ -419,23 +387,18 @@ Asm_BuyUpgrade:
     cmp ecx, 3
     jg .buy_fail
 
-    ; 取得商品價格 g_ShopCosts[ecx - 1]
     lea rsi, [rel g_ShopCosts]
     mov eax, ecx
-    dec eax                       ; 0, 1, 2
+    dec eax
     movsxd rdx, eax
-    mov ebx, [rsi + rdx*4]        ; EBX = 價格
+    mov ebx, [rsi + rdx*4]
 
-    ; 檢查 g_Score >= EBX
     mov eax, [rel g_Score]
     cmp eax, ebx
     jl .not_enough_money
 
-    ; 扣款
     sub eax, ebx
     mov [rel g_Score], eax
-
-    ; 調漲下次價格
     add dword [rsi + rdx*4], 15
 
     cmp ecx, 1
@@ -459,7 +422,6 @@ Asm_BuyUpgrade:
     jmp .buy_success
 
 .upg_split_pin:
-    ; 找第一顆 PIN_NORMAL 升級成 PIN_SPLIT（找不到就用亂數挑一格）
     lea rdi, [rel g_BoardPins]
     xor rcx, rcx
 .find_normal_pin:
@@ -472,7 +434,7 @@ Asm_BuyUpgrade:
     call NextRand
     xor edx, edx
     mov ecx, PIN_COUNT
-    div ecx                       ; EDX = 0..PIN_COUNT-1
+    div ecx
     movsxd rcx, edx
 
 .set_new_split:
