@@ -22,13 +22,11 @@ static Color LerpColor(Color a, Color b, float t)
         static_cast<unsigned char>(a.a + (b.a - a.a) * t)};
 }
 
-// 【新增】統一封裝自訂字型繪製（帶 1.5f 電玩字距）
 static void DrawGameText(Font font, const char *text, float x, float y, float fontSize, Color color)
 {
     DrawTextEx(font, text, {x, y}, fontSize, 1.5f, color);
 }
 
-// 【新增】統一計算自訂字型寬度（用於置中對齊）
 static float MeasureGameTextW(Font font, const char *text, float fontSize)
 {
     return MeasureTextEx(font, text, fontSize, 1.5f).x;
@@ -48,12 +46,9 @@ static void DrawGearIcon(Vector2 center, float radius, Color gearCol, Color hole
     DrawCircleV(center, radius * 0.34f, holeCol);
 }
 
-// 繪製具備立體底座厚度的電玩鍵帽徽章
 static void DrawKeyCap(Font font, const char *keyText, float x, float y, float w, float h, Color accentCol)
 {
-    // 1. 鍵帽底部立體陰影層
     DrawRectangleRec({x, y + 2.0f, w, h}, Color{10, 13, 22, 255});
-    // 2. 鍵帽主體面
     DrawRectangleRec({x, y, w, h - 1.0f}, Color{36, 45, 68, 255});
     DrawRectangleLinesEx({x, y, w, h - 1.0f}, 1.2f, accentCol);
 
@@ -62,61 +57,179 @@ static void DrawKeyCap(Font font, const char *keyText, float x, float y, float w
     DrawGameText(font, keyText, x + (w - tw) * 0.5f, y + (h - fontSize) * 0.5f - 1.0f, fontSize, RAYWHITE);
 }
 
-// 繪製左側欄中下部的「事件圖案預留格」與「操作教學卡」
+// 繪製愛心 HP 圖示
+static void DrawHeartIcon(float cx, float cy, float size, bool filled)
+{
+    Color fillCol = filled ? Color{235, 64, 82, 255} : Color{45, 50, 65, 220};
+    Color borderCol = filled ? Color{255, 160, 175, 255} : Color{95, 105, 130, 220};
+
+    float r = size * 0.28f;
+    DrawCircleV({cx - r * 0.85f, cy - r * 0.3f}, r, fillCol);
+    DrawCircleV({cx + r * 0.85f, cy - r * 0.3f}, r, fillCol);
+    DrawTriangle(
+        {cx - size * 0.54f, cy - r * 0.05f},
+        {cx, cy + size * 0.55f},
+        {cx + size * 0.54f, cy - r * 0.05f},
+        fillCol);
+    DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy + size * 0.05f), size * 0.58f, borderCol);
+}
+
+// 繪製右側欄下方的角色進化成長卡片（依 g_EatCount 變換 4 階段外觀）
+static void DrawEvolutionPetCard(const Layout &L, const UIState &ui)
+{
+    DrawRectangleRec(L.petBox, Color{12, 16, 26, 230});
+    DrawRectangleLinesEx(L.petBox, 1.5f, Color{85, 105, 145, 240});
+
+    // 計算進化階段（0: 0~2次, 1: 3~6次, 2: 7~11次, 3: 12次以上）
+    int stage = 0;
+    const char *stageName = "STAGE 1: PLINKO EGG";
+    Color auraCol = SKYBLUE;
+    int nextGoal = 3;
+
+    if (g_EatCount >= 12)
+    {
+        stage = 3;
+        stageName = "STAGE 4: GOLDEN DRAGON";
+        auraCol = GOLD;
+        nextGoal = 12;
+    }
+    else if (g_EatCount >= 7)
+    {
+        stage = 2;
+        stageName = "STAGE 3: CYBER KNIGHT";
+        auraCol = Color{190, 110, 255, 255};
+        nextGoal = 12;
+    }
+    else if (g_EatCount >= 3)
+    {
+        stage = 1;
+        stageName = "STAGE 2: SLIME BUDDY";
+        auraCol = Color{80, 230, 145, 255};
+        nextGoal = 7;
+    }
+
+    DrawGameText(ui.font, "COMPANION", L.petBox.x + 12.0f, L.petBox.y + 8.0f, 14.0f, auraCol);
+    const char *eatBadge = TextFormat("EAT: %d", g_EatCount);
+    float badgeW = MeasureGameTextW(ui.font, eatBadge, 13.0f);
+    DrawGameText(ui.font, eatBadge, L.petBox.x + L.petBox.width - badgeW - 12.0f, L.petBox.y + 9.0f, 13.0f, GOLD);
+
+    // 角色展示舞台中心
+    float cx = L.petBox.x + L.petBox.width * 0.5f;
+    float cy = L.petBox.y + L.petBox.height * 0.50f;
+    float pulse = std::sin(static_cast<float>(GetTime()) * 3.5f) * 3.0f;
+
+    // 背景光環
+    DrawCircleV({cx, cy}, 34.0f + pulse, Color{auraCol.r, auraCol.g, auraCol.b, 35});
+    DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy), 34.0f + pulse, Color{auraCol.r, auraCol.g, auraCol.b, 140});
+
+    if (stage == 0)
+    {
+        // Stage 1: 彈珠蛋寶寶
+        DrawEllipse(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 18.0f, 23.0f, RAYWHITE);
+        DrawEllipseLines(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 18.0f, 23.0f, SKYBLUE);
+        DrawCircleV({cx - 5.0f, cy - 2.0f}, 3.0f, SKYBLUE);
+        DrawCircleV({cx + 6.0f, cy + 5.0f}, 4.0f, GOLD);
+    }
+    else if (stage == 1)
+    {
+        // Stage 2: 史萊姆夥伴
+        DrawCircleV({cx, cy + 4.0f}, 22.0f, Color{80, 230, 145, 255});
+        DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy + 4.0f), 22.0f, WHITE);
+        DrawCircleV({cx - 7.0f, cy}, 3.0f, BLACK);
+        DrawCircleV({cx + 7.0f, cy}, 3.0f, BLACK);
+        DrawLineEx({cx - 4.0f, cy + 7.0f}, {cx + 4.0f, cy + 7.0f}, 2.0f, BLACK);
+    }
+    else if (stage == 2)
+    {
+        // Stage 3: 裝甲騎士
+        DrawRectangleRounded({cx - 18.0f, cy - 16.0f, 36.0f, 36.0f}, 0.3f, 6, Color{155, 95, 235, 255});
+        DrawRectangleRoundedLinesEx({cx - 18.0f, cy - 16.0f, 36.0f, 36.0f}, 0.3f, 6, 2.0f, WHITE);
+        DrawRectangleRec({cx - 12.0f, cy - 5.0f, 24.0f, 7.0f}, GOLD); // 護目鏡
+        DrawTriangle({cx - 16.0f, cy - 16.0f}, {cx - 8.0f, cy - 26.0f}, {cx - 2.0f, cy - 16.0f}, SKYBLUE);
+        DrawTriangle({cx + 2.0f, cy - 16.0f}, {cx + 8.0f, cy - 26.0f}, {cx + 16.0f, cy - 16.0f}, SKYBLUE);
+    }
+    else
+    {
+        // Stage 4: 黃金龍王（帶皇冠與雙翼）
+        DrawTriangle({cx - 34.0f, cy - 6.0f}, {cx - 16.0f, cy - 14.0f}, {cx - 16.0f, cy + 10.0f}, ORANGE);
+        DrawTriangle({cx + 34.0f, cy - 6.0f}, {cx + 16.0f, cy + 10.0f}, {cx + 16.0f, cy - 14.0f}, ORANGE);
+        DrawCircleV({cx, cy + 2.0f}, 22.0f, GOLD);
+        DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 22.0f, WHITE);
+        // 皇冠
+        DrawTriangle({cx - 12.0f, cy - 18.0f}, {cx - 6.0f, cy - 29.0f}, {cx, cy - 18.0f}, RED);
+        DrawTriangle({cx, cy - 18.0f}, {cx + 6.0f, cy - 29.0f}, {cx + 12.0f, cy - 18.0f}, RED);
+        DrawCircleV({cx - 7.0f, cy - 2.0f}, 3.5f, RED);
+        DrawCircleV({cx + 7.0f, cy - 2.0f}, 3.5f, RED);
+    }
+
+    // 底部階段名稱與進化進度條
+    float nameW = MeasureGameTextW(ui.font, stageName, 12.5f);
+    DrawGameText(ui.font, stageName, cx - nameW * 0.5f, L.petBox.y + L.petBox.height - 32.0f, 12.5f, RAYWHITE);
+
+    float barX = L.petBox.x + 14.0f;
+    float barY = L.petBox.y + L.petBox.height - 14.0f;
+    float barW = L.petBox.width - 28.0f;
+    float ratio = (stage == 3) ? 1.0f : (static_cast<float>(g_EatCount) / static_cast<float>(nextGoal));
+    if (ratio > 1.0f)
+        ratio = 1.0f;
+
+    DrawRectangleRec({barX, barY, barW, 6.0f}, Color{32, 38, 55, 255});
+    DrawRectangleRec({barX, barY, barW * ratio, 6.0f}, auraCol);
+}
+
 static void DrawLeftSidebarExtras(const Layout &L, const UIState &ui)
 {
     Color cardBg = Color{12, 16, 26, 225};
     Color cardBorder = Color{62, 76, 108, 220};
 
-    // =========================================================
-    // 1. 事件／關卡圖案預留空間格 (L.eventArtBox)
-    // =========================================================
+    // 1. 事件／BOSS 狀態徽章格 (L.eventArtBox)
     DrawRectangleRec(L.eventArtBox, cardBg);
-    DrawRectangleLinesEx(L.eventArtBox, 1.5f, cardBorder);
+    DrawRectangleLinesEx(L.eventArtBox, 1.5f, g_BossActive ? RED : cardBorder);
 
-    DrawGameText(ui.font, "EVENT EMBLEM", L.eventArtBox.x + 10.0f, L.eventArtBox.y + 8.0f, 13.0f, SKYBLUE);
+    DrawGameText(
+        ui.font,
+        g_BossActive ? "BOSS ALERT!" : "STAGE STATUS",
+        L.eventArtBox.x + 10.0f,
+        L.eventArtBox.y + 8.0f,
+        13.0f,
+        g_BossActive ? RED : SKYBLUE);
 
-    // 預留貼圖畫布區域（內縮保留標題列空間）
     Rectangle canvas = {
         L.eventArtBox.x + 12.0f,
         L.eventArtBox.y + 28.0f,
         L.eventArtBox.width - 24.0f,
         L.eventArtBox.height - 38.0f};
 
-    // 四角取景框線 (Viewfinder Corner Brackets)
     float brk = 10.0f;
-    Color brkCol = Color{95, 135, 185, 190};
-    // 左上
+    Color brkCol = g_BossActive ? Color{235, 75, 85, 220} : Color{95, 135, 185, 190};
     DrawLineEx({canvas.x, canvas.y}, {canvas.x + brk, canvas.y}, 2.0f, brkCol);
     DrawLineEx({canvas.x, canvas.y}, {canvas.x, canvas.y + brk}, 2.0f, brkCol);
-    // 右上
     DrawLineEx({canvas.x + canvas.width - brk, canvas.y}, {canvas.x + canvas.width, canvas.y}, 2.0f, brkCol);
     DrawLineEx({canvas.x + canvas.width, canvas.y}, {canvas.x + canvas.width, canvas.y + brk}, 2.0f, brkCol);
-    // 左下
     DrawLineEx({canvas.x, canvas.y + canvas.height - brk}, {canvas.x, canvas.y + canvas.height}, 2.0f, brkCol);
     DrawLineEx({canvas.x, canvas.y + canvas.height}, {canvas.x + brk, canvas.y + canvas.height}, 2.0f, brkCol);
-    // 右下
     DrawLineEx({canvas.x + canvas.width - brk, canvas.y + canvas.height}, {canvas.x + canvas.width, canvas.y + canvas.height}, 2.0f, brkCol);
     DrawLineEx({canvas.x + canvas.width, canvas.y + canvas.height - brk}, {canvas.x + canvas.width, canvas.y + canvas.height}, 2.0f, brkCol);
 
-    // 中心徽章佔位幾何輪廓與浮水印
     Vector2 c = {canvas.x + canvas.width * 0.5f, canvas.y + canvas.height * 0.5f};
-    float r = (canvas.height < canvas.width ? canvas.height : canvas.width) * 0.28f;
-    if (r > 12.0f)
+    if (g_BossActive)
     {
-        Color polyCol = Color{70, 88, 122, 160};
-        DrawLineEx({c.x, c.y - r}, {c.x + r, c.y}, 1.5f, polyCol);
-        DrawLineEx({c.x + r, c.y}, {c.x, c.y + r}, 1.5f, polyCol);
-        DrawLineEx({c.x, c.y + r}, {c.x - r, c.y}, 1.5f, polyCol);
-        DrawLineEx({c.x - r, c.y}, {c.x, c.y - r}, 1.5f, polyCol);
+        const char *bTitle = TextFormat("WAVE %d BOSS", g_BossWave);
+        const char *bGoal = TextFormat("%d / %d PTS", g_BossProgress, g_BossTarget);
+        float w1 = MeasureGameTextW(ui.font, bTitle, 15.0f);
+        float w2 = MeasureGameTextW(ui.font, bGoal, 14.0f);
+        DrawGameText(ui.font, bTitle, c.x - w1 * 0.5f, c.y - 16.0f, 15.0f, GOLD);
+        DrawGameText(ui.font, bGoal, c.x - w2 * 0.5f, c.y + 4.0f, 14.0f, RAYWHITE);
     }
-    const char *slotHint = "STAGE ART SLOT";
-    float hintW = MeasureGameTextW(ui.font, slotHint, 12.0f);
-    DrawGameText(ui.font, slotHint, c.x - hintW * 0.5f, c.y - 6.0f, 12.0f, Color{110, 125, 155, 190});
+    else
+    {
+        int secLeft = (g_BossCooldown * 14) / 100 + 1;
+        const char *waitTxt = TextFormat("NEXT BOSS: ~%ds", secLeft);
+        float hintW = MeasureGameTextW(ui.font, waitTxt, 13.0f);
+        DrawGameText(ui.font, waitTxt, c.x - hintW * 0.5f, c.y - 7.0f, 13.0f, Color{140, 160, 195, 220});
+    }
 
-    // =========================================================
     // 2. 操作教學卡片區 (L.controlsBox)
-    // =========================================================
     DrawRectangleRec(L.controlsBox, cardBg);
     DrawRectangleLinesEx(L.controlsBox, 1.5f, cardBorder);
 
@@ -128,22 +241,18 @@ static void DrawLeftSidebarExtras(const Layout &L, const UIState &ui)
     float keyH = 20.0f;
     Color textCol = Color{205, 215, 235, 240};
 
-    // 第 1 列：左右控制方向
     DrawKeyCap(ui.font, "<", rowX, rowY, 22.0f, keyH, SKYBLUE);
     DrawKeyCap(ui.font, ">", rowX + 26.0f, rowY, 22.0f, keyH, SKYBLUE);
     DrawGameText(ui.font, "Move Dropper", rowX + 58.0f, rowY + 3.0f, 13.5f, textCol);
 
-    // 第 2 列：空白鍵放球與連發
     rowY += rowStep;
     DrawKeyCap(ui.font, "SPACE", rowX, rowY, 52.0f, keyH, GOLD);
-    DrawGameText(ui.font, "Drop (Hold: Auto)", rowX + 60.0f, rowY + 3.0f, 13.5f, textCol);
+    DrawGameText(ui.font, "Drop (-10 pts)", rowX + 60.0f, rowY + 3.0f, 13.5f, textCol);
 
-    // 第 3 列：滑鼠與數字鍵選購
     rowY += rowStep;
-    DrawKeyCap(ui.font, "MOUSE", rowX, rowY, 52.0f, keyH, SKYBLUE);
-    DrawGameText(ui.font, "Shop / Select", rowX + 60.0f, rowY + 3.0f, 13.5f, textCol);
+    DrawKeyCap(ui.font, "1 - 4", rowX, rowY, 52.0f, keyH, SKYBLUE);
+    DrawGameText(ui.font, "Buy / Heal / Eat", rowX + 60.0f, rowY + 3.0f, 13.5f, textCol);
 
-    // 第 4 列：重置與選單
     rowY += rowStep;
     DrawKeyCap(ui.font, "R", rowX, rowY, 22.0f, keyH, Color{130, 145, 180, 255});
     DrawKeyCap(ui.font, "ESC", rowX + 26.0f, rowY, 32.0f, keyH, Color{130, 145, 180, 255});
@@ -155,8 +264,8 @@ Layout ComputeLayout(int sw, int sh)
     Layout L{};
     float margin = 16.0f;
     float sideW = sw * 0.23f;
-    if (sideW < 220.0f)
-        sideW = 220.0f;
+    if (sideW < 230.0f)
+        sideW = 230.0f;
     if (sideW > 360.0f)
         sideW = 360.0f;
 
@@ -172,9 +281,9 @@ Layout ComputeLayout(int sw, int sh)
     L.centerPanel = {margin * 2.0f + sideW, margin, centerW, panelH};
     L.rightPanel = {margin * 3.0f + sideW + centerW, margin, sideW, panelH};
 
-    float topReserve = 125.0f;
+    float topReserve = 138.0f;
     float slotH = 46.0f;
-    float bottomReserve = slotH + 40.0f;
+    float bottomReserve = slotH + 36.0f;
 
     float availW = L.centerPanel.width - 36.0f;
     float availH = L.centerPanel.height - topReserve - bottomReserve;
@@ -198,7 +307,8 @@ Layout ComputeLayout(int sw, int sh)
     L.boardArea = {boardX, boardY, boardW, boardH};
     L.slotY = boardY + boardH + 10.0f;
     L.slotH = slotH;
-    // 【新增】左側欄底部三層比例計算（由下往上堆疊：設定按鈕 -> 操作教學 -> 事件圖案格）
+
+    // 左側欄底部比例計算
     float leftInnerX = L.leftPanel.x + 14.0f;
     float leftInnerW = L.leftPanel.width - 28.0f;
     float gap = 10.0f;
@@ -211,13 +321,22 @@ Layout ComputeLayout(int sw, int sh)
     float controlsY = gearY - gap - controlsH;
     L.controlsBox = {leftInnerX, controlsY, leftInnerW, controlsH};
 
-    float artH = L.leftPanel.height * 0.17f;
-    if (artH < 108.0f)
-        artH = 108.0f;
-    if (artH > 165.0f)
-        artH = 165.0f;
+    float artH = L.leftPanel.height * 0.15f;
+    if (artH < 96.0f)
+        artH = 96.0f;
+    if (artH > 145.0f)
+        artH = 145.0f;
     float artY = controlsY - gap - artH;
     L.eventArtBox = {leftInnerX, artY, leftInnerW, artH};
+
+    // 右側欄底部角色進化展示框（位於 4 個商店按鈕下方）
+    float shopBottomY = L.rightPanel.y + 76.0f + 4 * 64.0f + 6.0f;
+    float petMaxBottom = L.rightPanel.y + L.rightPanel.height - 14.0f;
+    float petH = petMaxBottom - shopBottomY;
+    if (petH < 120.0f)
+        petH = 120.0f;
+    L.petBox = {L.rightPanel.x + 14.0f, shopBottomY, L.rightPanel.width - 28.0f, petH};
+
     return L;
 }
 
@@ -247,21 +366,20 @@ void RenderGameFrame(
     DrawRectangleLinesEx(L.leftPanel, 2.0f, Color{80, 95, 130, 255});
     DrawGameText(ui.font, "EVENTS", L.leftPanel.x + 16.0f, L.leftPanel.y + 14.0f, 24.0f, SKYBLUE);
 
-    float logY = L.leftPanel.y + 50.0f;
-    float maxLogY = L.eventArtBox.y - 26.0f;
+    float logY = L.leftPanel.y + 48.0f;
+    float maxLogY = L.eventArtBox.y - 24.0f;
     for (size_t k = 0; k < eventLogs.size(); k++)
     {
         if (logY > maxLogY)
             break;
         Color c = (k == 0) ? RAYWHITE : Color{170, 180, 200, 220};
-        DrawGameText(ui.font, eventLogs[k].c_str(), L.leftPanel.x + 16.0f, logY, 15.5f, c);
-        logY += 23.0f;
+        DrawGameText(ui.font, eventLogs[k].c_str(), L.leftPanel.x + 16.0f, logY, 15.0f, c);
+        logY += 22.0f;
     }
 
-    // 【檢查這裡】必須有這一行，事件圖案預留格與操作教學卡才會畫出來
     DrawLeftSidebarExtras(L, ui);
 
-    // 左下角設定齒輪按鈕與右側文字標籤
+    // 左下角設定齒輪按鈕
     Vector2 mp = GetMousePosition();
     bool gearHover = CheckCollisionPointRec(mp, ui.gearBtn);
     Color gearBtnBg = gearHover ? Color{45, 58, 86, 245} : Color{28, 35, 54, 235};
@@ -283,20 +401,73 @@ void RenderGameFrame(
 
     // 中欄：彈珠台主面板
     DrawRectangleRec(L.centerPanel, Color{20, 24, 38, 205});
-    DrawRectangleLinesEx(L.centerPanel, 2.0f, Color{95, 110, 145, 255});
+    DrawRectangleLinesEx(L.centerPanel, 2.0f, g_BossActive ? RED : Color{95, 110, 145, 255});
 
     float hudX = L.centerPanel.x + 20.0f;
     float hudY = L.centerPanel.y + 14.0f;
     DrawGameText(ui.font, TextFormat("SCORE: %d", g_Score), hudX, hudY, 30.0f, GOLD);
-    DrawGameText(ui.font, TextFormat("BALLS: %d / %d  |  DROP: x%d", g_ActiveBalls, MAX_BALLS, g_DropCount), hudX, hudY + 34.0f, 18.0f, RAYWHITE);
-    DrawGameText(ui.font, "Cyan=Split Pin  |  Gold=Coin Pin  |  SPACE: Drop  |  F11: Window", hudX, hudY + 58.0f, 15.0f, LIGHTGRAY);
 
+    // 右上角繪製 3 顆愛心 HP
+    float heartStartX = L.centerPanel.x + L.centerPanel.width - 115.0f;
+    for (int h = 0; h < 3; h++)
+    {
+        DrawHeartIcon(heartStartX + h * 36.0f, hudY + 14.0f, 22.0f, (h < g_HP));
+    }
+
+    DrawGameText(
+        ui.font,
+        TextFormat("ACTIVE BALLS: %d / %d  |  DROP COST: 10 PTS", g_ActiveBalls, MAX_BALLS),
+        hudX,
+        hudY + 34.0f,
+        16.5f,
+        RAYWHITE);
+
+    // BOSS 限時任務血條（任務進行中顯示紅色倒數條，平常顯示提示字）
+    float barW = L.centerPanel.width - 40.0f;
+    if (g_BossActive)
+    {
+        float timeRatio = static_cast<float>(g_BossTimer) / 105.0f;
+        if (timeRatio < 0.0f)
+            timeRatio = 0.0f;
+        if (timeRatio > 1.0f)
+            timeRatio = 1.0f;
+
+        float progRatio = static_cast<float>(g_BossProgress) / static_cast<float>(g_BossTarget);
+        if (progRatio > 1.0f)
+            progRatio = 1.0f;
+
+        DrawRectangleRec({hudX, hudY + 58.0f, barW, 20.0f}, Color{45, 18, 24, 240});
+        DrawRectangleRec({hudX, hudY + 58.0f, barW * progRatio, 20.0f}, Color{220, 55, 70, 240});
+        DrawRectangleLinesEx({hudX, hudY + 58.0f, barW, 20.0f}, 1.5f, GOLD);
+
+        int secRemain = (g_BossTimer * 14) / 100 + 1;
+        DrawGameText(
+            ui.font,
+            TextFormat("BOSS WAVE %d: %d / %d PTS  (TIME: %ds)", g_BossWave, g_BossProgress, g_BossTarget, secRemain),
+            hudX + 8.0f,
+            hudY + 61.0f,
+            14.0f,
+            RAYWHITE);
+    }
+    else
+    {
+        DrawGameText(
+            ui.font,
+            "Cyan=Split Pin  |  Gold=Coin Pin (+3)  |  0 Pts & 0 Balls = -1 HP Rescue",
+            hudX,
+            hudY + 60.0f,
+            14.5f,
+            LIGHTGRAY);
+    }
+
+    // 頂部發射準心
     Vector2 aimPos = GridToScreen(L, -0.55f, static_cast<float>(ui.spawnCol));
     float ballRadius = L.cellW * 0.17f;
     if (ballRadius < 6.0f)
         ballRadius = 6.0f;
-    DrawCircleV(aimPos, ballRadius * 1.1f, SKYBLUE);
+    DrawCircleV(aimPos, ballRadius * 1.1f, (g_Score >= 10) ? SKYBLUE : GRAY);
 
+    // 盤面釘子
     float pinRadius = L.cellW * 0.10f;
     if (pinRadius < 3.5f)
         pinRadius = 3.5f;
@@ -324,7 +495,7 @@ void RenderGameFrame(
         }
     }
 
-    // 底部得分槽
+    // 底部 9 個得分槽
     for (int c = 0; c < COLS; c++)
     {
         float x = L.boardArea.x + c * L.cellW + 3.0f;
@@ -371,7 +542,7 @@ void RenderGameFrame(
         DrawCircleLines(static_cast<int>(pos.x), static_cast<int>(pos.y), ballRadius, WHITE);
     }
 
-    // 掉槽滑入與淡出動畫（從最後一排釘子平滑滑入目標得分槽）
+    // 掉槽滑入與淡出動畫
     for (size_t i = 0; i < exitEffects.size(); i++)
     {
         float progress = 1.0f - (exitEffects[i].timer / ui.exitDuration);
@@ -392,28 +563,54 @@ void RenderGameFrame(
         DrawCircleLines(static_cast<int>(pos.x), static_cast<int>(pos.y), r, Color{255, 255, 255, alphaByte});
     }
 
-    // 右欄：商店面板
+    // 右欄：4 項商店面板 + 角色進化展示區
     DrawRectangleRec(L.rightPanel, Color{16, 20, 32, 215});
     DrawRectangleLinesEx(L.rightPanel, 2.0f, Color{80, 95, 130, 255});
     DrawGameText(ui.font, "SHOP", L.rightPanel.x + 16.0f, L.rightPanel.y + 14.0f, 24.0f, GOLD);
-    DrawGameText(ui.font, "Click or press 1 / 2 / 3", L.rightPanel.x + 16.0f, L.rightPanel.y + 44.0f, 15.0f, LIGHTGRAY);
+    DrawGameText(ui.font, "Click or press 1 - 4", L.rightPanel.x + 16.0f, L.rightPanel.y + 44.0f, 15.0f, LIGHTGRAY);
 
-    const char *names[3] = {
+    const char *names[4] = {
         "[1] Slot +2",
         "[2] +1 Split Pin",
-        "[3] Drop +1 Ball"};
+        "[3] Heal +1 HP",
+        "[4] Eat (Evolve)"};
 
-    for (int s = 0; s < 3; s++)
+    for (int s = 0; s < 4; s++)
     {
-        bool canAfford = (g_Score >= g_ShopCosts[s]);
+        bool isFullHeal = (s == 2 && g_HP >= 3);
+        bool canAfford = (g_Score >= g_ShopCosts[s]) && !isFullHeal && (g_GameOver == 0);
         Color boxCol = canAfford ? Color{36, 48, 72, 235} : Color{28, 30, 38, 200};
         Color borderCol = canAfford ? GOLD : Color{85, 90, 105, 255};
 
         DrawRectangleRec(ui.shopBoxes[s], boxCol);
         DrawRectangleLinesEx(ui.shopBoxes[s], 2.0f, borderCol);
 
-        DrawGameText(ui.font, names[s], ui.shopBoxes[s].x + 12.0f, ui.shopBoxes[s].y + 10.0f, 17.0f, RAYWHITE);
-        DrawGameText(ui.font, TextFormat("Cost: %d", g_ShopCosts[s]), ui.shopBoxes[s].x + 12.0f, ui.shopBoxes[s].y + 34.0f, 15.0f, canAfford ? GOLD : LIGHTGRAY);
+        DrawGameText(ui.font, names[s], ui.shopBoxes[s].x + 12.0f, ui.shopBoxes[s].y + 8.0f, 16.5f, RAYWHITE);
+        const char *costStr = isFullHeal ? "HP FULL (3/3)" : TextFormat("Cost: %d", g_ShopCosts[s]);
+        DrawGameText(ui.font, costStr, ui.shopBoxes[s].x + 12.0f, ui.shopBoxes[s].y + 32.0f, 14.5f, canAfford ? GOLD : LIGHTGRAY);
+    }
+
+    DrawEvolutionPetCard(L, ui);
+
+    // GAME OVER 結算畫面
+    if (g_GameOver != 0 && !ui.showSettings)
+    {
+        DrawRectangle(0, 0, sw, sh, Color{10, 5, 8, 185});
+        Rectangle goBox = {(sw - 420.0f) * 0.5f, (sh - 240.0f) * 0.5f, 420.0f, 240.0f};
+        DrawRectangleRec(goBox, Color{26, 18, 28, 250});
+        DrawRectangleLinesEx(goBox, 3.0f, RED);
+
+        const char *goTitle = "GAME OVER";
+        float wTitle = MeasureGameTextW(ui.font, goTitle, 38.0f);
+        DrawGameText(ui.font, goTitle, goBox.x + (goBox.width - wTitle) * 0.5f, goBox.y + 28.0f, 38.0f, RED);
+
+        const char *goStat = TextFormat("Final Score: %d  |  Eat Count: %d", g_Score, g_EatCount);
+        float wStat = MeasureGameTextW(ui.font, goStat, 18.0f);
+        DrawGameText(ui.font, goStat, goBox.x + (goBox.width - wStat) * 0.5f, goBox.y + 96.0f, 18.0f, GOLD);
+
+        const char *goHint = "Press [R] to Restart";
+        float wHint = MeasureGameTextW(ui.font, goHint, 20.0f);
+        DrawGameText(ui.font, goHint, goBox.x + (goBox.width - wHint) * 0.5f, goBox.y + 158.0f, 20.0f, RAYWHITE);
     }
 
     // 設定彈窗（最上層）
