@@ -1,6 +1,7 @@
 #include "raylib.h"
 #include "asm_bridge.h"
 #include "game_types.h"
+#include "sound_fx.h"
 #include <ctime>
 #include <string>
 #include <vector>
@@ -14,7 +15,7 @@ static void PushEvent(std::vector<std::string> &logs, const std::string &msg)
     }
 }
 
-static void ConsumeAsmEvents(std::vector<std::string> &logs)
+static void ConsumeAsmEvents(std::vector<std::string> &logs, GameAudio &audio)
 {
     int count = g_EventCount;
     if (count <= 0)
@@ -30,14 +31,25 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs)
         if (code == 1)
         {
             PushEvent(logs, TextFormat("Slot +%d pts (Score: %d)", val, g_Score));
+            if (audio.initialized && !audio.muted)
+            {
+                if (val >= 50)
+                    PlaySound(audio.sfxSlotHigh);
+                else
+                    PlaySound(audio.sfxSlotLow);
+            }
         }
         else if (code == 2)
         {
             PushEvent(logs, "SPLIT PIN triggered!");
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxSplit);
         }
         else if (code == 3)
         {
             PushEvent(logs, TextFormat("Coin Pin +%d pts!", val));
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxCoin);
         }
         else if (code == 4)
         {
@@ -46,11 +58,52 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs)
             else if (val == 2)
                 PushEvent(logs, "Upgrade: +1 Split Pin!");
             else if (val == 3)
-                PushEvent(logs, TextFormat("Upgrade: Drop x%d!", g_DropCount));
+                PushEvent(logs, TextFormat("Healed! HP: %d/3", g_HP));
+            else if (val == 4)
+                PushEvent(logs, TextFormat("Fed Pet! Eat Count: %d", g_EatCount));
+
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxBuy);
         }
         else if (code == 5)
         {
-            PushEvent(logs, TextFormat("Need %d pts!", val));
+            if (val == -1)
+                PushEvent(logs, "HP is already FULL (3/3)!");
+            else
+                PushEvent(logs, TextFormat("Need %d pts!", val));
+
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxError);
+        }
+        else if (code == 6)
+        {
+            PushEvent(logs, TextFormat("RESCUE! -1 HP -> +150 pts (%d HP left)", val));
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxDamage);
+        }
+        else if (code == 7)
+        {
+            PushEvent(logs, "GAME OVER! Out of HP & Points!");
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxGameOver);
+        }
+        else if (code == 8)
+        {
+            PushEvent(logs, TextFormat("BOSS WAVE %d! Goal: %d pts!", g_BossWave, val));
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxBossAlert);
+        }
+        else if (code == 9)
+        {
+            PushEvent(logs, TextFormat("BOSS DEFEATED! +%d pts & +1 HP!", val));
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxBossWin);
+        }
+        else if (code == 10)
+        {
+            PushEvent(logs, TextFormat("BOSS FAILED! -1 HP (%d HP left)", g_HP));
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxDamage);
         }
     }
 
@@ -60,8 +113,11 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs)
 int main()
 {
     SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_VSYNC_HINT);
-    InitWindow(1280, 800, "Plinko x86 Logic + Raylib");
+    InitWindow(1280, 800, "Plinko MASM x64 + Raylib");
     SetExitKey(0);
+
+    GameAudio audio{};
+    Audio_Init(audio);
 
     int monW = GetMonitorWidth(0);
     int monH = GetMonitorHeight(0);
@@ -69,7 +125,6 @@ int main()
     SetWindowSize(monW, monH);
     SetTargetFPS(60);
 
-    // 載入字型（優先讀取 assets/font.ttf，否則使用 Windows 內建 Consolas Bold）
     Font gameFont = GetFontDefault();
     bool hasCustomFont = false;
     if (FileExists("assets/font.ttf"))
@@ -102,17 +157,19 @@ int main()
     DropVisual ballVis[MAX_BALLS];
     std::vector<ExitEffect> exitEffects;
     float fireCooldown = 0.0f;
-    constexpr float FIRE_INTERVAL = 0.10f; // 按住空白鍵每秒穩定發射 10 次
+    constexpr float FIRE_INTERVAL = 0.12f;
     std::vector<std::string> eventLogs;
     bool showSettings = false;
     bool quitRequested = false;
     bool isBorderlessFull = true;
 
-    PushEvent(eventLogs, "Ready! SPACE: Drop, 1-3: Shop");
+    PushEvent(eventLogs, "Start: 150 pts, 3 HP. [M] Mute Audio.");
 
     while (!WindowShouldClose() && !quitRequested)
     {
         float dt = GetFrameTime();
+        Audio_Update(audio, dt, (g_BossActive != 0), (g_GameOver != 0));
+
         int sw = GetScreenWidth();
         int sh = GetScreenHeight();
         Layout L = ComputeLayout(sw, sh);
@@ -129,28 +186,18 @@ int main()
         ui.btnContinue = {ui.modalBox.x + 30.0f, ui.modalBox.y + 72.0f, modalW - 60.0f, 48.0f};
         ui.btnDesktop = {ui.modalBox.x + 30.0f, ui.modalBox.y + 136.0f, modalW - 60.0f, 48.0f};
 
-        float itemW = L.rightPanel.width - 32.0f;
-        for (int s = 0; s < 3; s++)
+        float itemW = L.rightPanel.width - 28.0f;
+        for (int s = 0; s < 4; s++)
         {
-            ui.shopBoxes[s] = {L.rightPanel.x + 16.0f, L.rightPanel.y + 82.0f + s * 74.0f, itemW, 60.0f};
+            ui.shopBoxes[s] = {L.rightPanel.x + 14.0f, L.rightPanel.y + 76.0f + s * 64.0f, itemW, 56.0f};
         }
 
-        if (fireCooldown > 0.0f)
+        if (IsKeyPressed(KEY_M))
         {
-            fireCooldown -= dt;
+            Audio_ToggleMute(audio);
+            PushEvent(eventLogs, audio.muted ? "Audio: MUTED" : "Audio: ON");
         }
-        if (IsKeyPressed(KEY_SPACE))
-        {
-            Asm_SpawnBall(spawnCol);
-            PushEvent(eventLogs, TextFormat("Drop x%d at col %d", g_DropCount, spawnCol + 1));
-            fireCooldown = FIRE_INTERVAL;
-        }
-        else if (IsKeyDown(KEY_SPACE) && fireCooldown <= 0.0f)
-        {
-            Asm_SpawnBall(spawnCol);
-            PushEvent(eventLogs, TextFormat("Drop x%d at col %d", g_DropCount, spawnCol + 1));
-            fireCooldown += FIRE_INTERVAL;
-        }
+
         if (IsKeyPressed(KEY_ESCAPE))
         {
             showSettings = !showSettings;
@@ -191,15 +238,7 @@ int main()
                     SetWindowPosition((GetMonitorWidth(0) - winW) / 2, (GetMonitorHeight(0) - winH) / 2);
                 }
             }
-            if (IsKeyPressed(KEY_LEFT) && spawnCol > 0)
-                spawnCol--;
-            if (IsKeyPressed(KEY_RIGHT) && spawnCol < COLS - 1)
-                spawnCol++;
-            if (IsKeyPressed(KEY_SPACE))
-            {
-                Asm_SpawnBall(spawnCol);
-                PushEvent(eventLogs, TextFormat("Drop x%d at col %d", g_DropCount, spawnCol + 1));
-            }
+
             if (IsKeyPressed(KEY_R))
             {
                 Asm_Init(static_cast<unsigned int>(std::time(nullptr)));
@@ -207,66 +246,104 @@ int main()
                     ballVis[i] = DropVisual{};
                 for (int c = 0; c < COLS; c++)
                     slotFlash[c] = 0.0f;
+                exitEffects.clear();
                 eventLogs.clear();
-                PushEvent(eventLogs, "Reset complete.");
+                PushEvent(eventLogs, "Reset! 150 pts, 3 HP.");
             }
 
-            int buyChoice = 0;
-            if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1))
-                buyChoice = 1;
-            if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2))
-                buyChoice = 2;
-            if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3))
-                buyChoice = 3;
-
-            if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
+            if (g_GameOver == 0)
             {
-                Vector2 mp = GetMousePosition();
-                for (int s = 0; s < 3; s++)
+                if (IsKeyPressed(KEY_LEFT) && spawnCol > 0)
+                    spawnCol--;
+                if (IsKeyPressed(KEY_RIGHT) && spawnCol < COLS - 1)
+                    spawnCol++;
+
+                if (fireCooldown > 0.0f)
                 {
-                    if (CheckCollisionPointRec(mp, ui.shopBoxes[s]))
-                        buyChoice = s + 1;
+                    fireCooldown -= dt;
                 }
-            }
-
-            if (buyChoice != 0)
-            {
-                Asm_BuyUpgrade(buyChoice);
-                ConsumeAsmEvents(eventLogs);
-            }
-
-            for (int i = 0; i < MAX_BALLS; i++)
-            {
-                if (g_Balls[i].active != 0)
+                if (IsKeyPressed(KEY_SPACE))
                 {
-                    ballVis[i].wasActive = true;
-                    ballVis[i].lastPrevRow = g_Balls[i].prev_row;
-                    ballVis[i].lastPrevCol = g_Balls[i].prev_col;
-                    ballVis[i].lastCurrRow = g_Balls[i].curr_row;
-                    ballVis[i].lastCurrCol = g_Balls[i].curr_col;
+                    if (Asm_SpawnBall(spawnCol))
+                    {
+                        PushEvent(eventLogs, TextFormat("Drop (-10 pts) at col %d", spawnCol + 1));
+                        if (audio.initialized && !audio.muted)
+                            PlaySound(audio.sfxDrop);
+                    }
+                    ConsumeAsmEvents(eventLogs, audio);
+                    fireCooldown = FIRE_INTERVAL;
                 }
-            }
+                else if (IsKeyDown(KEY_SPACE) && fireCooldown <= 0.0f)
+                {
+                    if (Asm_SpawnBall(spawnCol))
+                    {
+                        PushEvent(eventLogs, TextFormat("Drop (-10 pts) at col %d", spawnCol + 1));
+                        if (audio.initialized && !audio.muted)
+                            PlaySound(audio.sfxDrop);
+                    }
+                    ConsumeAsmEvents(eventLogs, audio);
+                    fireCooldown += FIRE_INTERVAL;
+                }
 
-            stepTimer += dt;
-            while (stepTimer >= STEP_INTERVAL)
-            {
-                stepTimer -= STEP_INTERVAL;
-                Asm_Step();
-                ConsumeAsmEvents(eventLogs);
+                int buyChoice = 0;
+                if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1))
+                    buyChoice = 1;
+                if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2))
+                    buyChoice = 2;
+                if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3))
+                    buyChoice = 3;
+                if (IsKeyPressed(KEY_FOUR) || IsKeyPressed(KEY_KP_4))
+                    buyChoice = 4;
+
+                if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
+                {
+                    Vector2 mp = GetMousePosition();
+                    for (int s = 0; s < 4; s++)
+                    {
+                        if (CheckCollisionPointRec(mp, ui.shopBoxes[s]))
+                            buyChoice = s + 1;
+                    }
+                }
+
+                if (buyChoice != 0)
+                {
+                    Asm_BuyUpgrade(buyChoice);
+                    ConsumeAsmEvents(eventLogs, audio);
+                }
 
                 for (int i = 0; i < MAX_BALLS; i++)
                 {
-                    if (g_Balls[i].active == 0 && ballVis[i].wasActive)
+                    if (g_Balls[i].active != 0)
                     {
-                        ballVis[i].wasActive = false;
+                        ballVis[i].wasActive = true;
+                        ballVis[i].lastPrevRow = g_Balls[i].prev_row;
+                        ballVis[i].lastPrevCol = g_Balls[i].prev_col;
+                        ballVis[i].lastCurrRow = g_Balls[i].curr_row;
+                        ballVis[i].lastCurrCol = g_Balls[i].curr_col;
+                    }
+                }
 
-                        int startCol = ballVis[i].lastCurrCol;
-                        int landedCol = g_Balls[i].curr_col;
-                        exitEffects.push_back(ExitEffect{startCol, landedCol, EXIT_DURATION});
+                stepTimer += dt;
+                while (stepTimer >= STEP_INTERVAL)
+                {
+                    stepTimer -= STEP_INTERVAL;
+                    Asm_Step();
+                    ConsumeAsmEvents(eventLogs, audio);
 
-                        if (landedCol >= 0 && landedCol < COLS)
+                    for (int i = 0; i < MAX_BALLS; i++)
+                    {
+                        if (g_Balls[i].active == 0 && ballVis[i].wasActive)
                         {
-                            slotFlash[landedCol] = 0.45f;
+                            ballVis[i].wasActive = false;
+
+                            int startCol = ballVis[i].lastCurrCol;
+                            int landedCol = g_Balls[i].curr_col;
+                            exitEffects.push_back(ExitEffect{startCol, landedCol, EXIT_DURATION});
+
+                            if (landedCol >= 0 && landedCol < COLS)
+                            {
+                                slotFlash[landedCol] = 0.45f;
+                            }
                         }
                     }
                 }
@@ -305,6 +382,7 @@ int main()
         RenderGameFrame(sw, sh, L, ui, hasBg, bgTex, eventLogs, slotFlash, exitEffects);
     }
 
+    Audio_Close(audio);
     if (hasCustomFont)
     {
         UnloadFont(gameFont);

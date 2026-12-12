@@ -1,52 +1,78 @@
-; NASM 64-bit (win64) - 遊戲狀態與盤面權重資料區段
+; MASM 64-bit (ml64) - 遊戲狀態、經濟血量、BOSS 任務與盤面權重資料區段
 
-%define MAX_BALLS 128
-%define ROWS      8
-%define COLS      9
-%define PIN_COUNT (ROWS * COLS)
+MAX_BALLS EQU 128
+ROWS      EQU 8
+COLS      EQU 9
+PIN_COUNT EQU (ROWS * COLS)
 
-section .data
-global g_Score
-global g_ActiveBalls
-global g_DropCount
-global g_RngSeed
-global g_EventCount
-global g_EventCodes
-global g_EventVals
-global g_ShopCosts
-global g_SlotValues
-global g_PinRightWeights
-global g_BoardPins
-global g_Balls
+.data
 
-g_Score          dd 100
-g_ActiveBalls    dd 0
-g_DropCount      dd 1
-g_RngSeed        dd 123456789h
+PUBLIC g_Score
+PUBLIC g_HP
+PUBLIC g_EatCount
+PUBLIC g_GameOver
+PUBLIC g_ActiveBalls
+PUBLIC g_DropCount
+PUBLIC g_RngSeed
+PUBLIC g_EventCount
+PUBLIC g_EventCodes
+PUBLIC g_EventVals
+PUBLIC g_ShopCosts
+PUBLIC g_SlotValues
+PUBLIC g_PinRightWeights
+PUBLIC g_BoardPins
+PUBLIC g_Balls
 
-; 事件回報給 C++（0=無, 1=進槽得分, 2=觸發分裂, 3=金幣釘, 4=購買升級, 5=錢不夠）
-g_EventCount     dd 0
-g_EventCodes     times 64 dd 0
-g_EventVals      times 64 dd 0
+PUBLIC g_BossActive
+PUBLIC g_BossTimer
+PUBLIC g_BossTarget
+PUBLIC g_BossProgress
+PUBLIC g_BossWave
+PUBLIC g_BossCooldown
 
-; 商店三項商品價格：[0]=槽位加分, [1]=增設分裂釘, [2]=連發數量+1
-g_ShopCosts      dd 30, 45, 50
+g_Score          DWORD 150
+g_HP             DWORD 3
+g_EatCount       DWORD 0
+g_GameOver       DWORD 0
+g_ActiveBalls    DWORD 0
+g_DropCount      DWORD 1
+g_RngSeed        DWORD 23456789h
+
+; BOSS 限時任務狀態（單位：物理步數 tick，約 7 tick/秒）
+g_BossActive     DWORD 0
+g_BossTimer      DWORD 0
+g_BossTarget     DWORD 120
+g_BossProgress   DWORD 0
+g_BossWave       DWORD 1
+g_BossCooldown   DWORD 120
+
+; 事件回報給 C++：
+; 1=進槽得分, 2=觸發分裂, 3=金幣釘, 4=購買升級(val=1..4), 5=錢不夠/無法買(val=狀態碼)
+; 6=HP救援(+150分), 7=GAME OVER, 8=BOSS出現(val=目標分), 9=BOSS擊破(+80分), 10=BOSS超時(-1HP)
+g_EventCount     DWORD 0
+g_EventCodes     DWORD 64 DUP(0)
+g_EventVals      DWORD 64 DUP(0)
+
+; 商店四項商品價格：[0]=槽位+2, [1]=分裂釘, [2]=回血+1HP, [3]=Eat餵食
+g_ShopCosts      DWORD 30, 45, 60, 25
 
 ; 底部 9 個槽位的得分表（正中心為 100 分大獎）
-g_SlotValues     dd 2, 5, 10, 25, 100, 25, 10, 5, 2
+g_SlotValues     DWORD 2, 5, 10, 25, 100, 25, 10, 5, 2
 
 ; 盤面釘子往右彈跳權重表（8 列 x 9 欄，數值 0..100，中心排斥設計）
-g_PinRightWeights dd 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 0
-                  dd 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 1
-                  dd 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 2
-                  dd 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 3
-                  dd 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 4
-                  dd 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 5
-                  dd 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 6
-                  dd 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 7
+g_PinRightWeights DWORD 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 0
+                  DWORD 35, 25, 15, 10, 50, 90, 85, 75, 65   ; Row 1
+                  DWORD 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 2
+                  DWORD 40, 28, 18, 12, 50, 88, 82, 72, 60   ; Row 3
+                  DWORD 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 4
+                  DWORD 45, 32, 22, 15, 50, 85, 78, 68, 55   ; Row 5
+                  DWORD 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 6
+                  DWORD 48, 35, 25, 18, 50, 82, 75, 65, 52   ; Row 7
 
 ; 盤面釘子型別陣列（8 * 9 = 72 dwords）
-g_BoardPins      times PIN_COUNT dd 0
+g_BoardPins      DWORD PIN_COUNT DUP(0)
 
 ; 彈珠陣列（128 * 5 dwords）
-g_Balls          times (MAX_BALLS * 5) dd 0
+g_Balls          DWORD (MAX_BALLS * 5) DUP(0)
+
+END
