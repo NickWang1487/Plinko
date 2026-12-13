@@ -1,11 +1,13 @@
 ; MASM 64-bit (ml64) - 物理步進、生存救援、BOSS 任務與 4 項商店邏輯
 
-MAX_BALLS  EQU 128
-ROWS       EQU 8
-COLS       EQU 9
-BALL_SIZE  EQU 20
-PIN_COUNT  EQU (ROWS * COLS)
-DROP_COST  EQU 10
+MAX_BALLS       EQU 128
+ROWS            EQU 8
+COLS            EQU 9
+BALL_SIZE       EQU 20
+PIN_COUNT       EQU (ROWS * COLS)
+DROP_COST       EQU 10
+COIN_CYCLE_TICKS EQU 140     ; 約 20 秒（7 ticks/s * 20s）
+COIN_ACTIVE_START EQU 105    ; 約 15 秒後開始生效，持續約 5 秒（105..139）
 
 PIN_NORMAL EQU 0
 PIN_SPLIT  EQU 1
@@ -33,6 +35,8 @@ EXTERN g_BossTarget:DWORD
 EXTERN g_BossProgress:DWORD
 EXTERN g_BossWave:DWORD
 EXTERN g_BossCooldown:DWORD
+EXTERN g_EndlessMode:DWORD
+EXTERN g_CoinCycleTimer:DWORD
 
 .code
 
@@ -41,6 +45,7 @@ PUBLIC Asm_SpawnBall
 PUBLIC Asm_Step
 PUBLIC Asm_BuyUpgrade
 PUBLIC Asm_ClearEvent
+PUBLIC Asm_ContinueGame
 PUBLIC Asm_RerollSplitPins
 
 ; ---------------------------------------------------------
@@ -57,6 +62,50 @@ NextRand PROC
     pop rdx
     ret
 NextRand ENDP
+
+; ---------------------------------------------------------
+; 內部輔助：取得目前 g_SlotValues[0..COLS-1] 的最大值 -> EAX
+; ---------------------------------------------------------
+GetMaxSlotValue PROC
+    push rbx
+    push rcx
+    push rsi
+
+    lea rsi, g_SlotValues
+    mov eax, DWORD PTR [rsi + 0]
+    mov rcx, 1
+
+max_slot_loop:
+    cmp rcx, COLS
+    jge max_slot_done
+    mov ebx, DWORD PTR [rsi + rcx*4]
+    cmp ebx, eax
+    jle max_slot_next
+    mov eax, ebx
+max_slot_next:
+    inc rcx
+    jmp max_slot_loop
+
+max_slot_done:
+    pop rsi
+    pop rcx
+    pop rbx
+    ret
+GetMaxSlotValue ENDP
+
+; ---------------------------------------------------------
+; 內部輔助：檢查金幣釘目前是否在 5 秒啟用視窗（105..139）-> EAX=1/0
+; ---------------------------------------------------------
+IsCoinPinActive PROC
+    mov eax, g_CoinCycleTimer
+    cmp eax, COIN_ACTIVE_START
+    jl coin_inactive
+    mov eax, 1
+    ret
+coin_inactive:
+    xor eax, eax
+    ret
+IsCoinPinActive ENDP
 
 ; ---------------------------------------------------------
 ; 內部輔助：在指定 (row=EAX, col=EBX) 生成一顆彈珠（狀態設為 2）
@@ -97,11 +146,11 @@ find_free:
     jmp spawn_end
 
 put_ball:
-    mov DWORD PTR [rsi + 0], 2        ; active = 2（本幀不重複移動，幀末轉為 1）
-    mov DWORD PTR [rsi + 4], eax      ; prev_row
-    mov DWORD PTR [rsi + 8], ebx      ; prev_col
-    mov DWORD PTR [rsi + 12], eax     ; curr_row
-    mov DWORD PTR [rsi + 16], ebx     ; curr_col
+    mov DWORD PTR [rsi + 0], 2
+    mov DWORD PTR [rsi + 4], eax
+    mov DWORD PTR [rsi + 8], ebx
+    mov DWORD PTR [rsi + 12], eax
+    mov DWORD PTR [rsi + 16], ebx
     inc g_ActiveBalls
 
 spawn_end:
@@ -152,12 +201,10 @@ CheckSurvivalState PROC
     cmp g_Score, DROP_COST
     jge surv_done
 
-    ; 分數不足 10 且場上無球 -> 消耗 1 HP 救援或結束遊戲
     mov eax, g_HP
     cmp eax, 1
     jg do_rescue
 
-    ; HP 只剩 1（或 0）-> 歸零並宣告 GAME OVER
     mov g_HP, 0
     mov g_GameOver, 1
     mov eax, 7
@@ -186,7 +233,7 @@ Asm_ClearEvent PROC
 Asm_ClearEvent ENDP
 
 ; ---------------------------------------------------------
-; void Asm_Init(unsigned int seed) -> ECX = seed
+; void Asm_Init(void)
 ; ---------------------------------------------------------
 Asm_Init PROC
     push rbp
@@ -194,12 +241,7 @@ Asm_Init PROC
     push rbx
     push rdi
 
-    mov eax, ecx
-    test eax, eax
-    jnz got_seed
-    mov eax, 2463534242
-got_seed:
-    mov g_RngSeed, eax
+    mov g_RngSeed, 2463534242
     mov g_Score, 150
     mov g_HP, 3
     mov g_EatCount, 0
@@ -207,21 +249,23 @@ got_seed:
     mov g_ActiveBalls, 0
     mov g_DropCount, 1
     mov g_EventCount, 0
+    mov g_EndlessMode, 0
+    mov g_CoinCycleTimer, 0
 
-    ; 重置 BOSS 任務狀態
+    ; 重置 12-BOSS 任務狀態
     mov g_BossActive, 0
     mov g_BossTimer, 0
     mov g_BossTarget, 120
     mov g_BossProgress, 0
     mov g_BossWave, 1
-    mov g_BossCooldown, 110           ; 約 15 秒後首次登場
+    mov g_BossCooldown, 110
 
     ; 初始化 4 項商店價格
     lea rdi, g_ShopCosts
     mov DWORD PTR [rdi + 0], 30       ; [1] Slot +2
     mov DWORD PTR [rdi + 4], 75       ; [2] +1 Split Pin
     mov DWORD PTR [rdi + 8], 60       ; [3] Heal +1 HP
-    mov DWORD PTR [rdi + 12], 25      ; [4] Eat (+1 Stage)
+    mov DWORD PTR [rdi + 12], 25      ; [4] Eat (+1 Stage, 指數成長)
 
     ; 初始化 9 個槽位分數
     lea rdi, g_SlotValues
@@ -240,18 +284,11 @@ got_seed:
     xor eax, eax
     rep stosd
 
+    ; 清空盤面（不放置任何預設特殊釘子）
     lea rdi, g_BoardPins
     mov rcx, PIN_COUNT
     xor eax, eax
     rep stosd
-
-    lea rdi, g_BoardPins
-    mov DWORD PTR [rdi + (2 * COLS + 4) * 4], PIN_SPLIT
-    mov DWORD PTR [rdi + (4 * COLS + 2) * 4], PIN_SPLIT
-    mov DWORD PTR [rdi + (4 * COLS + 6) * 4], PIN_SPLIT
-
-    mov DWORD PTR [rdi + (3 * COLS + 3) * 4], PIN_COIN
-    mov DWORD PTR [rdi + (3 * COLS + 5) * 4], PIN_COIN
 
     pop rdi
     pop rbx
@@ -261,7 +298,6 @@ Asm_Init ENDP
 
 ; ---------------------------------------------------------
 ; int Asm_SpawnBall(int start_col) -> ECX = start_col
-; 回傳 1 代表成功投球並扣 10 分，回傳 0 代表餘額不足或已 Game Over
 ; ---------------------------------------------------------
 Asm_SpawnBall PROC
     push rbp
@@ -276,7 +312,6 @@ Asm_SpawnBall PROC
     cmp eax, DROP_COST
     jl spawn_not_enough
 
-    ; 扣除 10 分投球費
     sub eax, DROP_COST
     mov g_Score, eax
 
@@ -344,15 +379,23 @@ Asm_Step PROC
     cmp g_GameOver, 0
     jne step_exit
 
+    ; 0. 推進金幣釘 20 秒週期計時器
+    mov eax, g_CoinCycleTimer
+    inc eax
+    cmp eax, COIN_CYCLE_TICKS
+    jl store_coin_timer
+    xor eax, eax
+store_coin_timer:
+    mov g_CoinCycleTimer, eax
+
     ; 1. 處理限時 BOSS 任務計時器
     cmp g_BossActive, 0
     jne boss_tick_active
 
-    ; BOSS 尚未出現 -> 倒數冷卻
     dec g_BossCooldown
     jg physics_start
 
-    ; 冷卻歸零 -> 啟動限時任務 BOSS（限時 105 ticks ≈ 15 秒）
+    ; 啟動 BOSS 任務（依波次微調目標分與限時）
     mov g_BossActive, 1
     mov g_BossTimer, 105
     mov g_BossProgress, 0
@@ -367,7 +410,7 @@ boss_tick_active:
 
     ; BOSS 時間到仍未擊破 -> 失敗扣 1 HP
     mov g_BossActive, 0
-    mov g_BossCooldown, 160           ; 約 23 秒後下一波
+    mov g_BossCooldown, 160
     mov eax, g_HP
     cmp eax, 1
     jg boss_fail_damage
@@ -400,17 +443,14 @@ ball_loop:
     cmp DWORD PTR [rsi + 0], 1
     jne next_ball
 
-    ; 備份 curr -> prev
     mov eax, DWORD PTR [rsi + 12]
     mov DWORD PTR [rsi + 4], eax
     mov ebx, DWORD PTR [rsi + 16]
     mov DWORD PTR [rsi + 8], ebx
 
-    ; 往下走 1 層
     inc eax
     mov DWORD PTR [rsi + 12], eax
 
-    ; 取得該格往右權重
     mov eax, DWORD PTR [rsi + 4]
     imul eax, COLS
     add eax, DWORD PTR [rsi + 8]
@@ -418,7 +458,6 @@ ball_loop:
     movsxd r8, eax
     mov r9d, DWORD PTR [rdi + r8*4]
 
-    ; 產生 0..99 亂數
     push rcx
     call NextRand
     pop rcx
@@ -426,11 +465,9 @@ ball_loop:
     mov r8d, 100
     div r8d
 
-    ; 12% 機率垂直直落
     cmp edx, 12
     jl clamp_col
 
-    ; 依權重計算往右門檻
     imul r9d, 88
     mov eax, r9d
     mov r10d, edx
@@ -463,12 +500,10 @@ check_right_bound:
 store_col:
     mov DWORD PTR [rsi + 16], ebx
 
-    ; 檢查是否掉到底部槽位
     mov eax, DWORD PTR [rsi + 12]
     cmp eax, ROWS
     jge land_in_slot
 
-    ; 檢查釘子效果
     lea rdi, g_BoardPins
     mov eax, DWORD PTR [rsi + 12]
     mov edx, COLS
@@ -496,16 +531,26 @@ hit_split_pin:
     jmp next_ball
 
 hit_coin_pin:
-    add g_Score, 3
-    ; 若 BOSS 任務進行中，金幣釘得分也計入任務進度
+    push rcx
+    call IsCoinPinActive
+    test eax, eax
+    jz coin_not_active
+
+    call GetMaxSlotValue
+    mov edx, eax
+    add g_Score, edx
+
     cmp g_BossActive, 0
-    je coin_event
-    add g_BossProgress, 3
+    je coin_push_ev
+    add g_BossProgress, edx
     call CheckBossClear
-coin_event:
+
+coin_push_ev:
     mov eax, 3
-    mov edx, 3
     call PushAsmEvent
+
+coin_not_active:
+    pop rcx
     jmp next_ball
 
 land_in_slot:
@@ -518,7 +563,6 @@ land_in_slot:
     mov eax, 1
     call PushAsmEvent
 
-    ; 若 BOSS 任務進行中，進槽得分計入任務進度
     cmp g_BossActive, 0
     je slot_cleanup
     add g_BossProgress, edx
@@ -560,30 +604,37 @@ step_exit:
 Asm_Step ENDP
 
 ; ---------------------------------------------------------
-; 內部輔助：檢查 BOSS 任務進度是否達標
+; 內部輔助：檢查 BOSS 任務進度是否達標（不回血、第 12 隻觸發通關結算）
 ; ---------------------------------------------------------
 CheckBossClear PROC
     mov eax, g_BossProgress
     cmp eax, g_BossTarget
     jl boss_not_yet
 
-    ; 達成任務目標 -> 獎勵 +80 分、若 HP < 3 則回 1 血、提升下一波難度
+    ; 擊敗 BOSS：給分數獎勵，不回血
     mov g_BossActive, 0
     mov g_BossCooldown, 175
     add g_Score, 80
 
-    mov eax, g_HP
-    cmp eax, 3
-    jge boss_no_heal
-    inc eax
-    mov g_HP, eax
-boss_no_heal:
-    inc g_BossWave
-    add g_BossTarget, 60
-
     mov eax, 9
     mov edx, 80
     call PushAsmEvent
+
+    ; 判斷是否為第 12 隻 BOSS（非無盡模式時觸發通關結算 g_GameOver = 2）
+    cmp g_BossWave, 12
+    jne advance_next_boss
+    cmp g_EndlessMode, 0
+    jne advance_next_boss
+
+    mov g_GameOver, 2
+    mov eax, 11
+    xor edx, edx
+    call PushAsmEvent
+    ret
+
+advance_next_boss:
+    inc g_BossWave
+    add g_BossTarget, 60
 
 boss_not_yet:
     ret
@@ -591,7 +642,6 @@ CheckBossClear ENDP
 
 ; ---------------------------------------------------------
 ; int Asm_BuyUpgrade(int item_id) -> ECX = item_id (1..4)
-; [1]=Slot+2, [2]=+1 Split Pin, [3]=Heal +1 HP, [4]=Eat (+1 Stage)
 ; ---------------------------------------------------------
 Asm_BuyUpgrade PROC
     push rbp
@@ -601,7 +651,6 @@ Asm_BuyUpgrade PROC
     push rdi
     sub rsp, 40
 
-    ; 若購買 [2] 分裂釘，先檢查場上是否已達上限 (8 顆)
     cmp ecx, 2
     jne check_heal_cap
     lea rdi, g_BoardPins
@@ -617,10 +666,9 @@ next_count_split:
     jl count_split_loop
     cmp eax, 8
     jge split_already_max
-    mov ecx, 2                        ; 還原 item_id = 2
+    mov ecx, 2
 
 check_heal_cap:
-    ; 若購買 [3] 回血，先檢查是否已滿血 (HP >= 3)
     cmp ecx, 3
     jne check_cost
     cmp g_HP, 3
@@ -637,7 +685,6 @@ check_cost:
     cmp eax, ebx
     jl not_enough_money
 
-    ; 扣款
     sub eax, ebx
     mov g_Score, eax
 
@@ -667,11 +714,11 @@ boost_loop:
     jmp buy_success
 
 upg_split_pin:
-    add DWORD PTR [rsi + 4], 50       ; 每次購買漲價 +50
+    add DWORD PTR [rsi + 4], 50
     call NextRand
     xor edx, edx
-    mov ecx, 63                       ; Row 1..7 共 63 格 (索引 9..71)
-    div ecx                           ; EDX = 隨機起始偏移 0..62
+    mov ecx, 63
+    div ecx
     mov r8d, edx
     xor r9d, r9d
     lea rdi, g_BoardPins
@@ -683,7 +730,7 @@ find_normal_pin:
     jl idx_no_wrap
     sub eax, 63
 idx_no_wrap:
-    add eax, COLS                     ; 偏移 +9，確保只落在 Row 1..7
+    add eax, COLS
     movsxd rcx, eax
     cmp DWORD PTR [rdi + rcx*4], PIN_NORMAL
     je set_new_split
@@ -709,7 +756,11 @@ upg_heal_hp:
     jmp buy_success
 
 upg_eat_pet:
-    add DWORD PTR [rsi + 12], 10
+    ; Eat 價格採指數成長（每次餵食後價格翻倍 x2）
+    mov eax, DWORD PTR [rsi + 12]
+    shl eax, 1
+    mov DWORD PTR [rsi + 12], eax
+
     inc g_EatCount
     mov eax, 4
     mov edx, 4
@@ -718,14 +769,14 @@ upg_eat_pet:
 
 split_already_max:
     mov eax, 5
-    mov edx, -2                       ; -2 代表分裂釘已達上限 8 顆
+    mov edx, -2
     call PushAsmEvent
     xor eax, eax
     jmp buy_exit
 
 hp_already_full:
     mov eax, 5
-    mov edx, -1                       ; -1 代表 HP 已滿
+    mov edx, -1
     call PushAsmEvent
     xor eax, eax
     jmp buy_exit
@@ -742,7 +793,6 @@ buy_fail:
     jmp buy_exit
 
 buy_success:
-    ; 購買後檢查是否把分數花光且場上無球，立即觸發生存判定
     call CheckSurvivalState
     mov eax, 1
 
@@ -757,7 +807,6 @@ Asm_BuyUpgrade ENDP
 
 ; ---------------------------------------------------------
 ; int Asm_RerollSplitPins(void)
-; 花費 50 分將場上 8 顆分裂釘重新隨機分布於 Row 1..7
 ; ---------------------------------------------------------
 Asm_RerollSplitPins PROC
     push rbp
@@ -770,7 +819,6 @@ Asm_RerollSplitPins PROC
     cmp g_GameOver, 0
     jne reroll_fail
 
-    ; 檢查是否為滿額狀態 (Split Pins >= 8)
     lea rdi, g_BoardPins
     xor rcx, rcx
     xor eax, eax
@@ -786,16 +834,13 @@ reroll_next_cnt:
     cmp eax, 8
     jl reroll_fail
 
-    ; 檢查分數是否足夠 50 分
     mov eax, g_Score
     cmp eax, 50
     jl reroll_no_money
 
-    ; 扣款 50 分
     sub eax, 50
     mov g_Score, eax
 
-    ; 清除場上所有舊的分裂釘（保留金幣釘 PIN_COIN）
     xor rcx, rcx
 reroll_clear_loop:
     cmp DWORD PTR [rdi + rcx*4], PIN_SPLIT
@@ -806,7 +851,6 @@ reroll_next_clear:
     cmp rcx, PIN_COUNT
     jl reroll_clear_loop
 
-    ; 重新在 Row 1..7 (索引 9..71) 隨機生成 8 顆分裂釘
     mov ebx, 8
 reroll_place_loop:
     test ebx, ebx
@@ -843,7 +887,7 @@ reroll_set_pin:
 
 reroll_done:
     mov eax, 4
-    mov edx, 5                        ; val = 5 代表分裂釘重製洗牌成功
+    mov edx, 5
     call PushAsmEvent
     call CheckSurvivalState
     mov eax, 1
@@ -865,5 +909,31 @@ reroll_exit:
     pop rbp
     ret
 Asm_RerollSplitPins ENDP
+
+; ---------------------------------------------------------
+; void Asm_ContinueGame(void)
+; ---------------------------------------------------------
+Asm_ContinueGame PROC
+    cmp g_GameOver, 2
+    je continue_from_victory
+    cmp g_GameOver, 1
+    je continue_from_defeat
+    ret
+
+continue_from_victory:
+    mov g_EndlessMode, 1
+    inc g_BossWave
+    add g_BossTarget, 60
+    mov g_BossActive, 0
+    mov g_BossCooldown, 110
+    mov g_GameOver, 0
+    ret
+
+continue_from_defeat:
+    mov g_HP, 3
+    mov g_Score, 150
+    mov g_GameOver, 0
+    ret
+Asm_ContinueGame ENDP
 
 END

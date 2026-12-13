@@ -29,6 +29,8 @@ PUBLIC g_BossTarget
 PUBLIC g_BossProgress
 PUBLIC g_BossWave
 PUBLIC g_BossCooldown
+PUBLIC g_EndlessMode
+PUBLIC g_CoinCycleTimer
 
 g_Score          DWORD 150
 g_HP             DWORD 3
@@ -45,10 +47,14 @@ g_BossTarget     DWORD 120
 g_BossProgress   DWORD 0
 g_BossWave       DWORD 1
 g_BossCooldown   DWORD 120
+g_EndlessMode    DWORD 0
+
+; 金幣釘 20 秒週期計時器（約 140 ticks = 20s：0..104 隱藏 15s，105..139 啟用 5s）
+g_CoinCycleTimer DWORD 0
 
 ; 事件回報給 C++：
-; 1=進槽得分, 2=觸發分裂, 3=金幣釘, 4=購買升級(val=1..4), 5=錢不夠/無法買(val=狀態碼)
-; 6=HP救援(+150分), 7=GAME OVER, 8=BOSS出現(val=目標分), 9=BOSS擊破(+80分), 10=BOSS超時(-1HP)
+; 1=進槽得分, 2=觸發分裂, 3=金幣釘(val=最高槽分), 4=購買升級(val=1..5), 5=錢不夠/無法買
+; 6=HP救援(+150分), 7=GAME OVER, 8=BOSS出現(val=目標分), 9=BOSS擊破(+80分), 10=BOSS超時(-1HP), 11=12隻通關
 g_EventCount     DWORD 0
 g_EventCodes     DWORD 64 DUP(0)
 g_EventVals      DWORD 64 DUP(0)

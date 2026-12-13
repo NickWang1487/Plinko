@@ -99,7 +99,7 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs, GameAudio &audio)
         }
         else if (code == 9)
         {
-            PushEvent(logs, TextFormat("BOSS DEFEATED! +%d pts & +1 HP!", val));
+            PushEvent(logs, TextFormat("BOSS DEFEATED! +%d pts (No heal)", val));
             if (audio.initialized && !audio.muted)
                 PlaySound(audio.sfxBossWin);
         }
@@ -109,13 +109,22 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs, GameAudio &audio)
             if (audio.initialized && !audio.muted)
                 PlaySound(audio.sfxDamage);
         }
+        else if (code == 11)
+        {
+            PushEvent(logs, "12 BOSSES DEFEATED! Victory!");
+            if (audio.initialized && !audio.muted)
+                PlaySound(audio.sfxBossWin);
+        }
     }
 
     Asm_ClearEvent();
 }
 
+void DisableGameIME();
+
 int main()
 {
+    DisableGameIME();
     SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_VSYNC_HINT);
     InitWindow(1280, 800, "Plinko MASM x64 + Raylib");
     SetExitKey(0);
@@ -150,7 +159,23 @@ int main()
         hasBg = (bgTex.id != 0);
     }
 
-    Asm_Init(static_cast<unsigned int>(std::time(nullptr)));
+    Texture2D dogKingTex = {0};
+    bool hasDogKingTex = false;
+    if (FileExists("assets/dog_king.png"))
+    {
+        dogKingTex = LoadTexture("assets/dog_king.png");
+        hasDogKingTex = (dogKingTex.id != 0);
+    }
+
+    Texture2D whiteBearTex = {0};
+    bool hasWhiteBearTex = false;
+    if (FileExists("assets/white_bear.png"))
+    {
+        whiteBearTex = LoadTexture("assets/white_bear.png");
+        hasWhiteBearTex = (whiteBearTex.id != 0);
+    }
+
+    Asm_Init();
 
     int spawnCol = COLS / 2;
     float stepTimer = 0.0f;
@@ -184,6 +209,11 @@ int main()
         ui.exitDuration = EXIT_DURATION;
         ui.showSettings = showSettings;
         ui.gearBtn = L.gearBtn;
+        ui.dogKingTex = dogKingTex;
+        ui.whiteBearTex = whiteBearTex;
+        ui.hasDogKingTex = hasDogKingTex;
+        ui.hasWhiteBearTex = hasWhiteBearTex;
+
         float modalW = 320.0f;
         float modalH = 220.0f;
         ui.modalBox = {(sw - modalW) * 0.5f, (sh - modalH) * 0.5f, modalW, modalH};
@@ -196,16 +226,30 @@ int main()
             ui.shopBoxes[s] = {L.rightPanel.x + 14.0f, L.rightPanel.y + 76.0f + s * 64.0f, itemW, 56.0f};
         }
 
-        // 【新增】位於第 2 格商店右側的紅色小按鈕
         ui.splitRerollBtn = {
             ui.shopBoxes[1].x + ui.shopBoxes[1].width - 84.0f,
             ui.shopBoxes[1].y + 12.0f,
             74.0f,
             32.0f};
+
+        float btnW = 220.0f;
+        float btnH = 48.0f;
+        float startX = (static_cast<float>(sw) - btnW) * 0.5f;
+        float startY = static_cast<float>(sh) * 0.52f;
+        ui.continueBtn = {startX, startY, btnW, btnH};
+        ui.restartBtn  = {startX, startY + 62.0f, btnW, btnH};
+        ui.quitBtn     = {startX, startY + 124.0f, btnW, btnH};
+
         if (IsKeyPressed(KEY_M))
         {
             Audio_ToggleMute(audio);
             PushEvent(eventLogs, audio.muted ? "Audio: MUTED" : "Audio: ON");
+        }
+
+        if (IsKeyPressed(KEY_N))
+        {
+            Audio_NextTrack(audio);
+            PushEvent(eventLogs, "BGM: Next Track");
         }
 
         if (IsKeyPressed(KEY_ESCAPE))
@@ -251,7 +295,7 @@ int main()
 
             if (IsKeyPressed(KEY_R))
             {
-                Asm_Init(static_cast<unsigned int>(std::time(nullptr)));
+                Asm_Init();
                 for (int i = 0; i < MAX_BALLS; i++)
                     ballVis[i] = DropVisual{};
                 for (int c = 0; c < COLS; c++)
@@ -274,23 +318,17 @@ int main()
                 }
                 if (IsKeyPressed(KEY_SPACE))
                 {
-                    if (Asm_SpawnBall(spawnCol))
-                    {
-                        PushEvent(eventLogs, TextFormat("Drop (-10 pts) at col %d", spawnCol + 1));
-                        if (audio.initialized && !audio.muted)
-                            PlaySound(audio.sfxDrop);
-                    }
+                    Asm_SpawnBall(spawnCol);
+                    if (audio.initialized && !audio.muted)
+                        PlaySound(audio.sfxDrop);
                     ConsumeAsmEvents(eventLogs, audio);
                     fireCooldown = FIRE_INTERVAL;
                 }
                 else if (IsKeyDown(KEY_SPACE) && fireCooldown <= 0.0f)
                 {
-                    if (Asm_SpawnBall(spawnCol))
-                    {
-                        PushEvent(eventLogs, TextFormat("Drop (-10 pts) at col %d", spawnCol + 1));
-                        if (audio.initialized && !audio.muted)
-                            PlaySound(audio.sfxDrop);
-                    }
+                    Asm_SpawnBall(spawnCol);
+                    if (audio.initialized && !audio.muted)
+                        PlaySound(audio.sfxDrop);
                     ConsumeAsmEvents(eventLogs, audio);
                     fireCooldown += FIRE_INTERVAL;
                 }
@@ -304,6 +342,16 @@ int main()
                     buyChoice = 3;
                 if (IsKeyPressed(KEY_FOUR) || IsKeyPressed(KEY_KP_4))
                     buyChoice = 4;
+
+                int ch = GetCharPressed();
+                while (ch > 0)
+                {
+                    if (ch == '1') buyChoice = 1;
+                    else if (ch == '2') buyChoice = 2;
+                    else if (ch == '3') buyChoice = 3;
+                    else if (ch == '4') buyChoice = 4;
+                    ch = GetCharPressed();
+                }
 
                 if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
                 {
@@ -373,6 +421,34 @@ int main()
                     }
                 }
             }
+            else
+            {
+                if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
+                {
+                    Vector2 mp = GetMousePosition();
+                    if (CheckCollisionPointRec(mp, ui.continueBtn))
+                    {
+                        Asm_ContinueGame();
+                        eventLogs.clear();
+                        PushEvent(eventLogs, "Continued! Boss cycle continues.");
+                    }
+                    else if (CheckCollisionPointRec(mp, ui.restartBtn))
+                    {
+                        Asm_Init();
+                        for (int i = 0; i < MAX_BALLS; i++)
+                            ballVis[i] = DropVisual{};
+                        for (int c = 0; c < COLS; c++)
+                            slotFlash[c] = 0.0f;
+                        exitEffects.clear();
+                        eventLogs.clear();
+                        PushEvent(eventLogs, "Reset! 150 pts, 3 HP.");
+                    }
+                    else if (CheckCollisionPointRec(mp, ui.quitBtn))
+                    {
+                        quitRequested = true;
+                    }
+                }
+            }
 
             for (int c = 0; c < COLS; c++)
             {
@@ -415,6 +491,14 @@ int main()
     if (hasBg)
     {
         UnloadTexture(bgTex);
+    }
+    if (hasDogKingTex)
+    {
+        UnloadTexture(dogKingTex);
+    }
+    if (hasWhiteBearTex)
+    {
+        UnloadTexture(whiteBearTex);
     }
     CloseWindow();
     return 0;

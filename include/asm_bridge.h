@@ -15,12 +15,16 @@ extern "C"
     extern int g_EventCodes[64];
     extern int g_EventVals[64];
 
-    extern int g_BossActive;
+extern int g_BossActive;
     extern int g_BossTimer;
     extern int g_BossTarget;
     extern int g_BossProgress;
     extern int g_BossWave;
     extern int g_BossCooldown;
+    extern int g_EndlessMode;
+    extern int g_CoinPinActive;
+    extern int g_CoinPinTimer;
+    extern int g_CoinPinIdx;
 
     struct BallState
     {
@@ -32,12 +36,11 @@ extern "C"
     };
     extern BallState g_Balls[128];
 
-    void Asm_Init(unsigned int seed);
-    int Asm_SpawnBall(int start_col);
+void Asm_Init(void);
+    void Asm_SpawnBall(int col);
     void Asm_Step(void);
     int Asm_BuyUpgrade(int item_id);
-    void Asm_ClearEvent(void);
-    int Asm_BuyUpgrade(int item_id);
     int Asm_RerollSplitPins(void);
+    void Asm_ContinueGame(void);
     void Asm_ClearEvent(void);
 }

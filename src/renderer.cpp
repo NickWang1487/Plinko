@@ -74,39 +74,42 @@ static void DrawHeartIcon(float cx, float cy, float size, bool filled)
     DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy + size * 0.05f), size * 0.58f, borderCol);
 }
 
-// 繪製右側欄下方的角色進化成長卡片（依 g_EatCount 變換 4 階段外觀）
+// 繪製右側欄下方的角色進化成長卡片（依 g_EatCount 變換 7 階段外觀）
 static void DrawEvolutionPetCard(const Layout &L, const UIState &ui)
 {
     DrawRectangleRec(L.petBox, Color{12, 16, 26, 230});
     DrawRectangleLinesEx(L.petBox, 1.5f, Color{85, 105, 145, 240});
 
-    // 計算進化階段（0: 0~2次, 1: 3~6次, 2: 7~11次, 3: 12次以上）
-    int stage = 0;
-    const char *stageName = "STAGE 1: PLINKO EGG";
-    Color auraCol = SKYBLUE;
-    int nextGoal = 3;
+    const int thresholds[7] = {0, 2, 4, 7, 10, 14, 18};
+    const char *stageNames[7] = {
+        "STG 1: PLINKO EGG",
+        "STG 2: SPROUT BUD",
+        "STG 3: SLIME BUDDY",
+        "STG 4: CUB GUARD",
+        "STG 5: CYBER KNIGHT",
+        "STG 6: MYSTIC DRAKE",
+        "STG 7: GOLDEN DRAGON"};
+    Color stageCols[7] = {
+        SKYBLUE,
+        Color{120, 235, 160, 255},
+        Color{80, 230, 145, 255},
+        Color{255, 165, 75, 255},
+        Color{190, 110, 255, 255},
+        Color{255, 95, 130, 255},
+        GOLD};
 
-    if (g_EatCount >= 12)
+    int stage = 0;
+    for (int i = 6; i >= 0; i--)
     {
-        stage = 3;
-        stageName = "STAGE 4: GOLDEN DRAGON";
-        auraCol = GOLD;
-        nextGoal = 12;
+        if (g_EatCount >= thresholds[i])
+        {
+            stage = i;
+            break;
+        }
     }
-    else if (g_EatCount >= 7)
-    {
-        stage = 2;
-        stageName = "STAGE 3: CYBER KNIGHT";
-        auraCol = Color{190, 110, 255, 255};
-        nextGoal = 12;
-    }
-    else if (g_EatCount >= 3)
-    {
-        stage = 1;
-        stageName = "STAGE 2: SLIME BUDDY";
-        auraCol = Color{80, 230, 145, 255};
-        nextGoal = 7;
-    }
+
+    const char *stageName = stageNames[stage];
+    Color auraCol = stageCols[stage];
 
     DrawGameText(ui.font, "COMPANION", L.petBox.x + 12.0f, L.petBox.y + 8.0f, 14.0f, auraCol);
     const char *eatBadge = TextFormat("EAT: %d", g_EatCount);
@@ -122,40 +125,35 @@ static void DrawEvolutionPetCard(const Layout &L, const UIState &ui)
     DrawCircleV({cx, cy}, 34.0f + pulse, Color{auraCol.r, auraCol.g, auraCol.b, 35});
     DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy), 34.0f + pulse, Color{auraCol.r, auraCol.g, auraCol.b, 140});
 
-    if (stage == 0)
+    if (stage <= 1)
     {
-        // Stage 1: 彈珠蛋寶寶
-        DrawEllipse(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 18.0f, 23.0f, RAYWHITE);
-        DrawEllipseLines(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 18.0f, 23.0f, SKYBLUE);
-        DrawCircleV({cx - 5.0f, cy - 2.0f}, 3.0f, SKYBLUE);
+        DrawEllipse(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 18.0f, 23.0f, auraCol);
+        DrawEllipseLines(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 18.0f, 23.0f, RAYWHITE);
+        DrawCircleV({cx - 5.0f, cy - 2.0f}, 3.0f, RAYWHITE);
         DrawCircleV({cx + 6.0f, cy + 5.0f}, 4.0f, GOLD);
     }
-    else if (stage == 1)
+    else if (stage <= 3)
     {
-        // Stage 2: 史萊姆夥伴
-        DrawCircleV({cx, cy + 4.0f}, 22.0f, Color{80, 230, 145, 255});
+        DrawCircleV({cx, cy + 4.0f}, 22.0f, auraCol);
         DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy + 4.0f), 22.0f, WHITE);
         DrawCircleV({cx - 7.0f, cy}, 3.0f, BLACK);
         DrawCircleV({cx + 7.0f, cy}, 3.0f, BLACK);
         DrawLineEx({cx - 4.0f, cy + 7.0f}, {cx + 4.0f, cy + 7.0f}, 2.0f, BLACK);
     }
-    else if (stage == 2)
+    else if (stage <= 5)
     {
-        // Stage 3: 裝甲騎士
-        DrawRectangleRounded({cx - 18.0f, cy - 16.0f, 36.0f, 36.0f}, 0.3f, 6, Color{155, 95, 235, 255});
+        DrawRectangleRounded({cx - 18.0f, cy - 16.0f, 36.0f, 36.0f}, 0.3f, 6, auraCol);
         DrawRectangleRoundedLinesEx({cx - 18.0f, cy - 16.0f, 36.0f, 36.0f}, 0.3f, 6, 2.0f, WHITE);
-        DrawRectangleRec({cx - 12.0f, cy - 5.0f, 24.0f, 7.0f}, GOLD); // 護目鏡
+        DrawRectangleRec({cx - 12.0f, cy - 5.0f, 24.0f, 7.0f}, GOLD);
         DrawTriangle({cx - 16.0f, cy - 16.0f}, {cx - 8.0f, cy - 26.0f}, {cx - 2.0f, cy - 16.0f}, SKYBLUE);
         DrawTriangle({cx + 2.0f, cy - 16.0f}, {cx + 8.0f, cy - 26.0f}, {cx + 16.0f, cy - 16.0f}, SKYBLUE);
     }
     else
     {
-        // Stage 4: 黃金龍王（帶皇冠與雙翼）
         DrawTriangle({cx - 34.0f, cy - 6.0f}, {cx - 16.0f, cy - 14.0f}, {cx - 16.0f, cy + 10.0f}, ORANGE);
         DrawTriangle({cx + 34.0f, cy - 6.0f}, {cx + 16.0f, cy + 10.0f}, {cx + 16.0f, cy - 14.0f}, ORANGE);
         DrawCircleV({cx, cy + 2.0f}, 22.0f, GOLD);
         DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy + 2.0f), 22.0f, WHITE);
-        // 皇冠
         DrawTriangle({cx - 12.0f, cy - 18.0f}, {cx - 6.0f, cy - 29.0f}, {cx, cy - 18.0f}, RED);
         DrawTriangle({cx, cy - 18.0f}, {cx + 6.0f, cy - 29.0f}, {cx + 12.0f, cy - 18.0f}, RED);
         DrawCircleV({cx - 7.0f, cy - 2.0f}, 3.5f, RED);
@@ -169,9 +167,17 @@ static void DrawEvolutionPetCard(const Layout &L, const UIState &ui)
     float barX = L.petBox.x + 14.0f;
     float barY = L.petBox.y + L.petBox.height - 14.0f;
     float barW = L.petBox.width - 28.0f;
-    float ratio = (stage == 3) ? 1.0f : (static_cast<float>(g_EatCount) / static_cast<float>(nextGoal));
-    if (ratio > 1.0f)
-        ratio = 1.0f;
+    float ratio = 1.0f;
+    if (stage < 6)
+    {
+        int prevGoal = thresholds[stage];
+        int nextGoal = thresholds[stage + 1];
+        ratio = static_cast<float>(g_EatCount - prevGoal) / static_cast<float>(nextGoal - prevGoal);
+        if (ratio < 0.0f)
+            ratio = 0.0f;
+        if (ratio > 1.0f)
+            ratio = 1.0f;
+    }
 
     DrawRectangleRec({barX, barY, barW, 6.0f}, Color{32, 38, 55, 255});
     DrawRectangleRec({barX, barY, barW * ratio, 6.0f}, auraCol);
@@ -214,12 +220,39 @@ static void DrawLeftSidebarExtras(const Layout &L, const UIState &ui)
     Vector2 c = {canvas.x + canvas.width * 0.5f, canvas.y + canvas.height * 0.5f};
     if (g_BossActive)
     {
-        const char *bTitle = TextFormat("WAVE %d BOSS", g_BossWave);
-        const char *bGoal = TextFormat("%d / %d PTS", g_BossProgress, g_BossTarget);
-        float w1 = MeasureGameTextW(ui.font, bTitle, 15.0f);
-        float w2 = MeasureGameTextW(ui.font, bGoal, 14.0f);
-        DrawGameText(ui.font, bTitle, c.x - w1 * 0.5f, c.y - 16.0f, 15.0f, GOLD);
-        DrawGameText(ui.font, bGoal, c.x - w2 * 0.5f, c.y + 4.0f, 14.0f, RAYWHITE);
+        int cycleBoss = ((g_BossWave - 1) % 12) + 1;
+        const char *bossLabel = TextFormat("WAVE %d BOSS", g_BossWave);
+        if (cycleBoss == 4)
+            bossLabel = "Dog King";
+        else if (cycleBoss == 8)
+            bossLabel = "White Bear";
+        else if (cycleBoss == 12)
+            bossLabel = "???";
+
+        if (cycleBoss == 4 && ui.hasDogKingTex)
+        {
+            Rectangle src = {0.0f, 0.0f, static_cast<float>(ui.dogKingTex.width), static_cast<float>(ui.dogKingTex.height)};
+            Rectangle dst = {canvas.x, canvas.y, canvas.width, canvas.height * 0.65f};
+            DrawTexturePro(ui.dogKingTex, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+            float w1 = MeasureGameTextW(ui.font, bossLabel, 14.0f);
+            DrawGameText(ui.font, bossLabel, c.x - w1 * 0.5f, dst.y + dst.height + 2.0f, 14.0f, GOLD);
+        }
+        else if (cycleBoss == 8 && ui.hasWhiteBearTex)
+        {
+            Rectangle src = {0.0f, 0.0f, static_cast<float>(ui.whiteBearTex.width), static_cast<float>(ui.whiteBearTex.height)};
+            Rectangle dst = {canvas.x, canvas.y, canvas.width, canvas.height * 0.65f};
+            DrawTexturePro(ui.whiteBearTex, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+            float w1 = MeasureGameTextW(ui.font, bossLabel, 14.0f);
+            DrawGameText(ui.font, bossLabel, c.x - w1 * 0.5f, dst.y + dst.height + 2.0f, 14.0f, GOLD);
+        }
+        else
+        {
+            const char *bGoal = TextFormat("%d / %d PTS", g_BossProgress, g_BossTarget);
+            float w1 = MeasureGameTextW(ui.font, bossLabel, 15.0f);
+            float w2 = MeasureGameTextW(ui.font, bGoal, 14.0f);
+            DrawGameText(ui.font, bossLabel, c.x - w1 * 0.5f, c.y - 16.0f, 15.0f, GOLD);
+            DrawGameText(ui.font, bGoal, c.x - w2 * 0.5f, c.y + 4.0f, 14.0f, RAYWHITE);
+        }
     }
     else
     {
@@ -426,12 +459,6 @@ void RenderGameFrame(
     float barW = L.centerPanel.width - 40.0f;
     if (g_BossActive)
     {
-        float timeRatio = static_cast<float>(g_BossTimer) / 105.0f;
-        if (timeRatio < 0.0f)
-            timeRatio = 0.0f;
-        if (timeRatio > 1.0f)
-            timeRatio = 1.0f;
-
         float progRatio = static_cast<float>(g_BossProgress) / static_cast<float>(g_BossTarget);
         if (progRatio > 1.0f)
             progRatio = 1.0f;
@@ -453,7 +480,7 @@ void RenderGameFrame(
     {
         DrawGameText(
             ui.font,
-            "Cyan=Split Pin  |  Gold=Coin Pin (+3)  |  0 Pts & 0 Balls = -1 HP Rescue",
+            "Cyan=Split Pin  |  Gold=Coin Pin (20s cycle)  |  0 Pts & 0 Balls = -1 HP Rescue",
             hudX,
             hudY + 60.0f,
             14.5f,
@@ -523,6 +550,27 @@ void RenderGameFrame(
         DrawGameText(ui.font, label, x + (w - textW) * 0.5f, L.slotY + (L.slotH - fontSize) * 0.5f, fontSize, textCol);
     }
 
+    // 依寵物進化階段切換彈珠顏色（7 階段）
+    const int ballThresholds[7] = {0, 2, 4, 7, 10, 14, 18};
+    const Color ballColors[7] = {
+        SKYBLUE,
+        Color{120, 235, 160, 255},
+        Color{80, 230, 145, 255},
+        Color{255, 165, 75, 255},
+        Color{190, 110, 255, 255},
+        Color{255, 95, 130, 255},
+        GOLD};
+    int ballStage = 0;
+    for (int i = 6; i >= 0; i--)
+    {
+        if (g_EatCount >= ballThresholds[i])
+        {
+            ballStage = i;
+            break;
+        }
+    }
+    Color activeBallCol = ballColors[ballStage];
+
     // 存活彈珠
     for (int i = 0; i < MAX_BALLS; i++)
     {
@@ -538,7 +586,7 @@ void RenderGameFrame(
         float arc = -std::sin(ui.alpha * 3.14159265f) * (L.cellH * 0.11f);
         pos.y += arc;
 
-        DrawCircleV(pos, ballRadius, ORANGE);
+        DrawCircleV(pos, ballRadius, activeBallCol);
         DrawCircleLines(static_cast<int>(pos.x), static_cast<int>(pos.y), ballRadius, WHITE);
     }
 
@@ -558,8 +606,9 @@ void RenderGameFrame(
         Vector2 pos = GridToScreen(L, interpRow, interpCol);
         float r = ballRadius * (1.0f - 0.35f * progress);
         unsigned char alphaByte = static_cast<unsigned char>(255.0f * (1.0f - progress * 0.85f));
+        Color fadeCol = {activeBallCol.r, activeBallCol.g, activeBallCol.b, alphaByte};
 
-        DrawCircleV(pos, r, Color{255, 140, 20, alphaByte});
+        DrawCircleV(pos, r, fadeCol);
         DrawCircleLines(static_cast<int>(pos.x), static_cast<int>(pos.y), r, Color{255, 255, 255, alphaByte});
     }
 
@@ -599,7 +648,8 @@ void RenderGameFrame(
                                            : TextFormat("Cost: %d", g_ShopCosts[s]);
         DrawGameText(ui.font, costStr, ui.shopBoxes[s].x + 12.0f, ui.shopBoxes[s].y + 32.0f, 14.5f, canAfford ? GOLD : LIGHTGRAY);
 
-        // 【新增】買滿 8 顆分裂釘時，在右側繪製紅色重製小按鈕 if (isMaxSplit && g_GameOver == 0)
+        // 買滿 8 顆分裂釘時，在右側繪製紅色重製小按鈕
+        if (isMaxSplit && g_GameOver == 0)
         {
             bool canReroll = (g_Score >= 50);
             bool hoverReroll = CheckCollisionPointRec(mp, ui.splitRerollBtn);
@@ -620,25 +670,33 @@ void RenderGameFrame(
 
     DrawEvolutionPetCard(L, ui);
 
-    // GAME OVER 結算畫面
+    // 遊戲結束 / 12 隻 BOSS 通關結算畫面（包含繼續遊戲、重製、離開）
     if (g_GameOver != 0 && !ui.showSettings)
     {
-        DrawRectangle(0, 0, sw, sh, Color{10, 5, 8, 185});
-        Rectangle goBox = {(sw - 420.0f) * 0.5f, (sh - 240.0f) * 0.5f, 420.0f, 240.0f};
+        DrawRectangle(0, 0, sw, sh, Color{10, 5, 8, 195});
+        Rectangle goBox = {(sw - 440.0f) * 0.5f, (sh - 340.0f) * 0.5f, 440.0f, 340.0f};
         DrawRectangleRec(goBox, Color{26, 18, 28, 250});
-        DrawRectangleLinesEx(goBox, 3.0f, RED);
+        DrawRectangleLinesEx(goBox, 3.0f, (g_GameOver == 2) ? GOLD : RED);
 
-        const char *goTitle = "GAME OVER";
-        float wTitle = MeasureGameTextW(ui.font, goTitle, 38.0f);
-        DrawGameText(ui.font, goTitle, goBox.x + (goBox.width - wTitle) * 0.5f, goBox.y + 28.0f, 38.0f, RED);
+        const char *goTitle = (g_GameOver == 2) ? "VICTORY! (12 BOSSES)" : "GAME OVER";
+        Color titleCol = (g_GameOver == 2) ? GOLD : RED;
+        float wTitle = MeasureGameTextW(ui.font, goTitle, 32.0f);
+        DrawGameText(ui.font, goTitle, goBox.x + (goBox.width - wTitle) * 0.5f, goBox.y + 22.0f, 32.0f, titleCol);
 
-        const char *goStat = TextFormat("Final Score: %d  |  Eat Count: %d", g_Score, g_EatCount);
-        float wStat = MeasureGameTextW(ui.font, goStat, 18.0f);
-        DrawGameText(ui.font, goStat, goBox.x + (goBox.width - wStat) * 0.5f, goBox.y + 96.0f, 18.0f, GOLD);
+        const char *goStat = TextFormat("Score: %d  |  Wave: %d  |  Eat: %d", g_Score, g_BossWave, g_EatCount);
+        float wStat = MeasureGameTextW(ui.font, goStat, 16.5f);
+        DrawGameText(ui.font, goStat, goBox.x + (goBox.width - wStat) * 0.5f, goBox.y + 68.0f, 16.5f, RAYWHITE);
 
-        const char *goHint = "Press [R] to Restart";
-        float wHint = MeasureGameTextW(ui.font, goHint, 20.0f);
-        DrawGameText(ui.font, goHint, goBox.x + (goBox.width - wHint) * 0.5f, goBox.y + 158.0f, 20.0f, RAYWHITE);
+        const char *btnLabels[3] = {"Continue", "Restart", "Quit"};
+        Rectangle btnRects[3] = {ui.continueBtn, ui.restartBtn, ui.quitBtn};
+        for (int b = 0; b < 3; b++)
+        {
+            bool hover = CheckCollisionPointRec(mp, btnRects[b]);
+            DrawRectangleRec(btnRects[b], hover ? Color{56, 76, 116, 255} : Color{36, 46, 70, 245});
+            DrawRectangleLinesEx(btnRects[b], 2.0f, hover ? GOLD : SKYBLUE);
+            float lw = MeasureGameTextW(ui.font, btnLabels[b], 19.0f);
+            DrawGameText(ui.font, btnLabels[b], btnRects[b].x + (btnRects[b].width - lw) * 0.5f, btnRects[b].y + 14.0f, 19.0f, RAYWHITE);
+        }
     }
 
     // 設定彈窗（最上層）

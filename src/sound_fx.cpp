@@ -1,6 +1,57 @@
 #include "sound_fx.h"
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
+
+static std::string ToLowerCopy(const std::string &s)
+{
+    std::string out = s;
+    for (char &c : out)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
+static bool HasAudioExtension(const std::string &path)
+{
+    std::string low = ToLowerCopy(path);
+    return (low.size() >= 4 &&
+            (low.substr(low.size() - 4) == ".mp3" ||
+             low.substr(low.size() - 4) == ".ogg" ||
+             low.substr(low.size() - 4) == ".wav"));
+}
+
+static bool LoadTrackAt(GameAudio &audio, int index)
+{
+    if (audio.playlist.empty())
+        return false;
+
+    if (audio.hasExternalBgm)
+    {
+        StopMusicStream(audio.externalBgm);
+        UnloadMusicStream(audio.externalBgm);
+        audio.hasExternalBgm = false;
+    }
+
+    int count = static_cast<int>(audio.playlist.size());
+    index = ((index % count) + count) % count;
+    audio.currentTrack = index;
+
+    const std::string &filePath = audio.playlist[audio.currentTrack];
+    audio.externalBgm = LoadMusicStream(filePath.c_str());
+    if (audio.externalBgm.ctxData != nullptr)
+    {
+        audio.externalBgm.looping = false; // 播完交由 Audio_Update 自動切下一首
+        SetMusicVolume(audio.externalBgm, 0.35f);
+        PlayMusicStream(audio.externalBgm);
+        audio.hasExternalBgm = true;
+        return true;
+    }
+
+    return false;
+}
 
 // 內部輔助：用正弦波/方波與指數衰減包絡線即時生成 Sound
 static Sound CreateSynthSound(float freqStart, float freqEnd, float durationSec, float volume, bool squareWave = false)
@@ -61,37 +112,60 @@ void Audio_Init(GameAudio &audio)
 
     audio.initialized = true;
     audio.muted = false;
+    audio.playlist.clear();
+    audio.currentTrack = -1;
 
     // 1. 合成所有遊戲事件音效
-    audio.sfxDrop = CreateSynthSound(520.0f, 260.0f, 0.09f, 0.35f, false);       // 投球：清脆下滑音
-    audio.sfxSplit = CreateSynthSound(660.0f, 1320.0f, 0.14f, 0.32f, true);      // 分裂釘：雙倍高音
-    audio.sfxCoin = CreateSynthSound(987.77f, 1318.51f, 0.16f, 0.38f, false);    // 金幣釘：B5 -> E6 叮咚
-    audio.sfxSlotLow = CreateSynthSound(330.0f, 440.0f, 0.18f, 0.35f, false);    // 一般進槽
-    audio.sfxSlotHigh = CreateSynthSound(523.25f, 1046.5f, 0.42f, 0.50f, true);  // 中央大獎進槽
-    audio.sfxBuy = CreateSynthSound(440.0f, 880.0f, 0.20f, 0.38f, true);         // 商店購買成功
-    audio.sfxError = CreateSynthSound(180.0f, 130.0f, 0.18f, 0.35f, true);       // 餘額不足/滿血提示
-    audio.sfxBossAlert = CreateSynthSound(220.0f, 440.0f, 0.55f, 0.45f, true);   // BOSS 登場警報
-    audio.sfxBossWin = CreateSynthSound(523.25f, 1318.51f, 0.50f, 0.50f, false); // BOSS 擊破勝利音
-    audio.sfxDamage = CreateSynthSound(300.0f, 95.0f, 0.38f, 0.48f, true);       // 扣 HP 警報
-    audio.sfxGameOver = CreateSynthSound(260.0f, 65.0f, 0.85f, 0.55f, true);     // Game Over 低沉音
+    audio.sfxDrop = CreateSynthSound(520.0f, 260.0f, 0.09f, 0.35f, false);
+    audio.sfxSplit = CreateSynthSound(660.0f, 1320.0f, 0.14f, 0.32f, true);
+    audio.sfxCoin = CreateSynthSound(987.77f, 1318.51f, 0.16f, 0.38f, false);
+    audio.sfxSlotLow = CreateSynthSound(330.0f, 440.0f, 0.18f, 0.35f, false);
+    audio.sfxSlotHigh = CreateSynthSound(523.25f, 1046.5f, 0.42f, 0.50f, true);
+    audio.sfxBuy = CreateSynthSound(440.0f, 880.0f, 0.20f, 0.38f, true);
+    audio.sfxError = CreateSynthSound(180.0f, 130.0f, 0.18f, 0.35f, true);
+    audio.sfxBossAlert = CreateSynthSound(220.0f, 440.0f, 0.55f, 0.45f, true);
+    audio.sfxBossWin = CreateSynthSound(523.25f, 1318.51f, 0.50f, 0.50f, false);
+    audio.sfxDamage = CreateSynthSound(300.0f, 95.0f, 0.38f, 0.48f, true);
+    audio.sfxGameOver = CreateSynthSound(260.0f, 65.0f, 0.85f, 0.55f, true);
 
-    // 2. 若 assets/bgm.mp3 或 assets/bgm.ogg 存在則優先載入外部音樂
-    if (FileExists("assets/bgm.mp3"))
+    // 2. 掃描 music/ 資料夾裡的音樂檔
+    if (DirectoryExists("music"))
     {
-        audio.externalBgm = LoadMusicStream("assets/bgm.mp3");
-        audio.hasExternalBgm = (audio.externalBgm.ctxData != nullptr);
-    }
-    else if (FileExists("assets/bgm.ogg"))
-    {
-        audio.externalBgm = LoadMusicStream("assets/bgm.ogg");
-        audio.hasExternalBgm = (audio.externalBgm.ctxData != nullptr);
+        FilePathList files = LoadDirectoryFiles("music");
+        for (unsigned int i = 0; i < files.count; i++)
+        {
+            if (!IsPathFile(files.paths[i]))
+                continue;
+            std::string p(files.paths[i]);
+            if (HasAudioExtension(p))
+            {
+                audio.playlist.push_back(p);
+            }
+        }
+        UnloadDirectoryFiles(files);
+        std::sort(audio.playlist.begin(), audio.playlist.end());
     }
 
-    if (audio.hasExternalBgm)
+    // 若 music/ 沒有檔案，再備援檢查 assets/bgm.mp3 / assets/bgm.ogg
+    if (audio.playlist.empty())
     {
-        SetMusicVolume(audio.externalBgm, 0.35f);
-        PlayMusicStream(audio.externalBgm);
+        if (FileExists("assets/bgm.mp3"))
+            audio.playlist.push_back("assets/bgm.mp3");
+        else if (FileExists("assets/bgm.ogg"))
+            audio.playlist.push_back("assets/bgm.ogg");
     }
+
+    if (!audio.playlist.empty())
+    {
+        LoadTrackAt(audio, 0);
+    }
+}
+
+void Audio_NextTrack(GameAudio &audio)
+{
+    if (!audio.initialized || audio.playlist.empty())
+        return;
+    LoadTrackAt(audio, audio.currentTrack + 1);
 }
 
 void Audio_Update(GameAudio &audio, float dt, bool bossActive, bool gameOver)
@@ -102,6 +176,12 @@ void Audio_Update(GameAudio &audio, float dt, bool bossActive, bool gameOver)
     if (audio.hasExternalBgm)
     {
         UpdateMusicStream(audio.externalBgm);
+
+        // 若播完或停下來，自動接下一首循環
+        if (!IsMusicStreamPlaying(audio.externalBgm) && !audio.playlist.empty())
+        {
+            LoadTrackAt(audio, audio.currentTrack + 1);
+        }
         return;
     }
 
@@ -115,15 +195,12 @@ void Audio_Update(GameAudio &audio, float dt, bool bossActive, bool gameOver)
     {
         audio.bgmTimer -= stepInterval;
 
-        // C 大調輕快五聲音階循環旋律 (C4, E4, G4, A4, G4, E4, D4, G4)
         static const float normalNotes[8] = {261.63f, 329.63f, 392.00f, 440.00f, 392.00f, 329.63f, 293.66f, 392.00f};
-        // BOSS 戰緊張半音階循環
         static const float bossNotes[8] = {220.00f, 233.08f, 261.63f, 233.08f, 293.66f, 261.63f, 233.08f, 196.00f};
 
         float noteFreq = bossActive ? bossNotes[audio.bgmStep % 8] : normalNotes[audio.bgmStep % 8];
         audio.bgmStep++;
 
-        // 動態播放極輕柔的背景音符（不搶走音效風采）
         static Sound bgmNote{};
         static bool hasPrevNote = false;
         if (hasPrevNote)
@@ -151,7 +228,9 @@ void Audio_Close(GameAudio &audio)
 
     if (audio.hasExternalBgm)
     {
+        StopMusicStream(audio.externalBgm);
         UnloadMusicStream(audio.externalBgm);
+        audio.hasExternalBgm = false;
     }
 
     UnloadSound(audio.sfxDrop);
