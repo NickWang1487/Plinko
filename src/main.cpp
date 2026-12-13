@@ -61,6 +61,8 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs, GameAudio &audio)
                 PushEvent(logs, TextFormat("Healed! HP: %d/3", g_HP));
             else if (val == 4)
                 PushEvent(logs, TextFormat("Fed Pet! Eat Count: %d", g_EatCount));
+            else if (val == 5)
+                PushEvent(logs, "Rerolled 8 Split Pins!");
 
             if (audio.initialized && !audio.muted)
                 PlaySound(audio.sfxBuy);
@@ -69,6 +71,8 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs, GameAudio &audio)
         {
             if (val == -1)
                 PushEvent(logs, "HP is already FULL (3/3)!");
+            else if (val == -2)
+                PushEvent(logs, "Split Pins MAX (8/8)!");
             else
                 PushEvent(logs, TextFormat("Need %d pts!", val));
 
@@ -192,6 +196,12 @@ int main()
             ui.shopBoxes[s] = {L.rightPanel.x + 14.0f, L.rightPanel.y + 76.0f + s * 64.0f, itemW, 56.0f};
         }
 
+        // 【新增】位於第 2 格商店右側的紅色小按鈕
+        ui.splitRerollBtn = {
+            ui.shopBoxes[1].x + ui.shopBoxes[1].width - 84.0f,
+            ui.shopBoxes[1].y + 12.0f,
+            74.0f,
+            32.0f};
         if (IsKeyPressed(KEY_M))
         {
             Audio_ToggleMute(audio);
@@ -298,10 +308,25 @@ int main()
                 if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
                 {
                     Vector2 mp = GetMousePosition();
-                    for (int s = 0; s < 4; s++)
+                    int splitCnt = 0;
+                    for (int idx = 0; idx < ROWS * COLS; idx++)
                     {
-                        if (CheckCollisionPointRec(mp, ui.shopBoxes[s]))
-                            buyChoice = s + 1;
+                        if (g_BoardPins[idx] == PIN_SPLIT)
+                            splitCnt++;
+                    }
+
+                    if (splitCnt >= 8 && CheckCollisionPointRec(mp, ui.splitRerollBtn))
+                    {
+                        Asm_RerollSplitPins();
+                        ConsumeAsmEvents(eventLogs, audio);
+                    }
+                    else
+                    {
+                        for (int s = 0; s < 4; s++)
+                        {
+                            if (CheckCollisionPointRec(mp, ui.shopBoxes[s]))
+                                buyChoice = s + 1;
+                        }
                     }
                 }
 

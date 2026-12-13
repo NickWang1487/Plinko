@@ -56,6 +56,7 @@ struct UIState
     Rectangle btnContinue{};
     Rectangle btnDesktop{};
     Rectangle shopBoxes[4]{};
+    Rectangle splitRerollBtn; // 【新增】分裂釘買滿後的紅色重製小按鈕
 };
 
 Layout ComputeLayout(int sw, int sh);

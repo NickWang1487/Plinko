@@ -37,4 +37,7 @@ extern "C"
     void Asm_Step(void);
     int Asm_BuyUpgrade(int item_id);
     void Asm_ClearEvent(void);
+    int Asm_BuyUpgrade(int item_id);
+    int Asm_RerollSplitPins(void);
+    void Asm_ClearEvent(void);
 }

@@ -54,7 +54,7 @@ g_EventCodes     DWORD 64 DUP(0)
 g_EventVals      DWORD 64 DUP(0)
 
 ; 商店四項商品價格：[0]=槽位+2, [1]=分裂釘, [2]=回血+1HP, [3]=Eat餵食
-g_ShopCosts      DWORD 30, 45, 60, 25
+g_ShopCosts      DWORD 30, 75, 60, 25
 
 ; 底部 9 個槽位的得分表（正中心為 100 分大獎）
 g_SlotValues     DWORD 2, 5, 10, 25, 100, 25, 10, 5, 2

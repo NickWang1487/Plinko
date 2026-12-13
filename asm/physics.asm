@@ -41,6 +41,7 @@ PUBLIC Asm_SpawnBall
 PUBLIC Asm_Step
 PUBLIC Asm_BuyUpgrade
 PUBLIC Asm_ClearEvent
+PUBLIC Asm_RerollSplitPins
 
 ; ---------------------------------------------------------
 ; 簡易 32-bit LCG 亂數：回傳 0..7FFFFFFFh 在 EAX
@@ -218,7 +219,7 @@ got_seed:
     ; 初始化 4 項商店價格
     lea rdi, g_ShopCosts
     mov DWORD PTR [rdi + 0], 30       ; [1] Slot +2
-    mov DWORD PTR [rdi + 4], 45       ; [2] +1 Split Pin
+    mov DWORD PTR [rdi + 4], 75       ; [2] +1 Split Pin
     mov DWORD PTR [rdi + 8], 60       ; [3] Heal +1 HP
     mov DWORD PTR [rdi + 12], 25      ; [4] Eat (+1 Stage)
 
@@ -600,14 +601,25 @@ Asm_BuyUpgrade PROC
     push rdi
     sub rsp, 40
 
-    cmp g_GameOver, 0
-    jne buy_fail
+    ; 若購買 [2] 分裂釘，先檢查場上是否已達上限 (8 顆)
+    cmp ecx, 2
+    jne check_heal_cap
+    lea rdi, g_BoardPins
+    xor rcx, rcx
+    xor eax, eax
+count_split_loop:
+    cmp DWORD PTR [rdi + rcx*4], PIN_SPLIT
+    jne next_count_split
+    inc eax
+next_count_split:
+    inc rcx
+    cmp rcx, PIN_COUNT
+    jl count_split_loop
+    cmp eax, 8
+    jge split_already_max
+    mov ecx, 2                        ; 還原 item_id = 2
 
-    cmp ecx, 1
-    jl buy_fail
-    cmp ecx, 4
-    jg buy_fail
-
+check_heal_cap:
     ; 若購買 [3] 回血，先檢查是否已滿血 (HP >= 3)
     cmp ecx, 3
     jne check_cost
@@ -655,21 +667,31 @@ boost_loop:
     jmp buy_success
 
 upg_split_pin:
-    add DWORD PTR [rsi + 4], 15
-    lea rdi, g_BoardPins
-    xor rcx, rcx
-find_normal_pin:
-    cmp DWORD PTR [rdi + rcx*4], PIN_NORMAL
-    je set_new_split
-    inc rcx
-    cmp rcx, PIN_COUNT
-    jl find_normal_pin
-
+    add DWORD PTR [rsi + 4], 50       ; 每次購買漲價 +50
     call NextRand
     xor edx, edx
-    mov ecx, PIN_COUNT
-    div ecx
-    movsxd rcx, edx
+    mov ecx, 63                       ; Row 1..7 共 63 格 (索引 9..71)
+    div ecx                           ; EDX = 隨機起始偏移 0..62
+    mov r8d, edx
+    xor r9d, r9d
+    lea rdi, g_BoardPins
+
+find_normal_pin:
+    mov eax, r8d
+    add eax, r9d
+    cmp eax, 63
+    jl idx_no_wrap
+    sub eax, 63
+idx_no_wrap:
+    add eax, COLS                     ; 偏移 +9，確保只落在 Row 1..7
+    movsxd rcx, eax
+    cmp DWORD PTR [rdi + rcx*4], PIN_NORMAL
+    je set_new_split
+
+    inc r9d
+    cmp r9d, 63
+    jl find_normal_pin
+    jmp buy_success
 
 set_new_split:
     mov DWORD PTR [rdi + rcx*4], PIN_SPLIT
@@ -693,6 +715,13 @@ upg_eat_pet:
     mov edx, 4
     call PushAsmEvent
     jmp buy_success
+
+split_already_max:
+    mov eax, 5
+    mov edx, -2                       ; -2 代表分裂釘已達上限 8 顆
+    call PushAsmEvent
+    xor eax, eax
+    jmp buy_exit
 
 hp_already_full:
     mov eax, 5
@@ -725,5 +754,116 @@ buy_exit:
     pop rbp
     ret
 Asm_BuyUpgrade ENDP
+
+; ---------------------------------------------------------
+; int Asm_RerollSplitPins(void)
+; 花費 50 分將場上 8 顆分裂釘重新隨機分布於 Row 1..7
+; ---------------------------------------------------------
+Asm_RerollSplitPins PROC
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push rsi
+    push rdi
+    sub rsp, 40
+
+    cmp g_GameOver, 0
+    jne reroll_fail
+
+    ; 檢查是否為滿額狀態 (Split Pins >= 8)
+    lea rdi, g_BoardPins
+    xor rcx, rcx
+    xor eax, eax
+reroll_count_loop:
+    cmp DWORD PTR [rdi + rcx*4], PIN_SPLIT
+    jne reroll_next_cnt
+    inc eax
+reroll_next_cnt:
+    inc rcx
+    cmp rcx, PIN_COUNT
+    jl reroll_count_loop
+
+    cmp eax, 8
+    jl reroll_fail
+
+    ; 檢查分數是否足夠 50 分
+    mov eax, g_Score
+    cmp eax, 50
+    jl reroll_no_money
+
+    ; 扣款 50 分
+    sub eax, 50
+    mov g_Score, eax
+
+    ; 清除場上所有舊的分裂釘（保留金幣釘 PIN_COIN）
+    xor rcx, rcx
+reroll_clear_loop:
+    cmp DWORD PTR [rdi + rcx*4], PIN_SPLIT
+    jne reroll_next_clear
+    mov DWORD PTR [rdi + rcx*4], PIN_NORMAL
+reroll_next_clear:
+    inc rcx
+    cmp rcx, PIN_COUNT
+    jl reroll_clear_loop
+
+    ; 重新在 Row 1..7 (索引 9..71) 隨機生成 8 顆分裂釘
+    mov ebx, 8
+reroll_place_loop:
+    test ebx, ebx
+    jle reroll_done
+
+    call NextRand
+    xor edx, edx
+    mov ecx, 63
+    div ecx
+    mov r8d, edx
+    xor r9d, r9d
+
+reroll_find_slot:
+    mov eax, r8d
+    add eax, r9d
+    cmp eax, 63
+    jl reroll_no_wrap
+    sub eax, 63
+reroll_no_wrap:
+    add eax, COLS
+    movsxd rcx, eax
+    cmp DWORD PTR [rdi + rcx*4], PIN_NORMAL
+    je reroll_set_pin
+
+    inc r9d
+    cmp r9d, 63
+    jl reroll_find_slot
+    jmp reroll_done
+
+reroll_set_pin:
+    mov DWORD PTR [rdi + rcx*4], PIN_SPLIT
+    dec ebx
+    jmp reroll_place_loop
+
+reroll_done:
+    mov eax, 4
+    mov edx, 5                        ; val = 5 代表分裂釘重製洗牌成功
+    call PushAsmEvent
+    call CheckSurvivalState
+    mov eax, 1
+    jmp reroll_exit
+
+reroll_no_money:
+    mov eax, 5
+    mov edx, 50
+    call PushAsmEvent
+
+reroll_fail:
+    xor eax, eax
+
+reroll_exit:
+    add rsp, 40
+    pop rdi
+    pop rsi
+    pop rbx
+    pop rbp
+    ret
+Asm_RerollSplitPins ENDP
 
 END

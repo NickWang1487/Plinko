@@ -575,10 +575,18 @@ void RenderGameFrame(
         "[3] Heal +1 HP",
         "[4] Eat (Evolve)"};
 
+    int splitPinCount = 0;
+    for (int idx = 0; idx < ROWS * COLS; idx++)
+    {
+        if (g_BoardPins[idx] == PIN_SPLIT)
+            splitPinCount++;
+    }
+
     for (int s = 0; s < 4; s++)
     {
+        bool isMaxSplit = (s == 1 && splitPinCount >= 8);
         bool isFullHeal = (s == 2 && g_HP >= 3);
-        bool canAfford = (g_Score >= g_ShopCosts[s]) && !isFullHeal && (g_GameOver == 0);
+        bool canAfford = (g_Score >= g_ShopCosts[s]) && !isMaxSplit && !isFullHeal && (g_GameOver == 0);
         Color boxCol = canAfford ? Color{36, 48, 72, 235} : Color{28, 30, 38, 200};
         Color borderCol = canAfford ? GOLD : Color{85, 90, 105, 255};
 
@@ -586,8 +594,28 @@ void RenderGameFrame(
         DrawRectangleLinesEx(ui.shopBoxes[s], 2.0f, borderCol);
 
         DrawGameText(ui.font, names[s], ui.shopBoxes[s].x + 12.0f, ui.shopBoxes[s].y + 8.0f, 16.5f, RAYWHITE);
-        const char *costStr = isFullHeal ? "HP FULL (3/3)" : TextFormat("Cost: %d", g_ShopCosts[s]);
+        const char *costStr = isMaxSplit   ? "MAX (8/8)"
+                              : isFullHeal ? "HP FULL (3/3)"
+                                           : TextFormat("Cost: %d", g_ShopCosts[s]);
         DrawGameText(ui.font, costStr, ui.shopBoxes[s].x + 12.0f, ui.shopBoxes[s].y + 32.0f, 14.5f, canAfford ? GOLD : LIGHTGRAY);
+
+        // 【新增】買滿 8 顆分裂釘時，在右側繪製紅色重製小按鈕 if (isMaxSplit && g_GameOver == 0)
+        {
+            bool canReroll = (g_Score >= 50);
+            bool hoverReroll = CheckCollisionPointRec(mp, ui.splitRerollBtn);
+            Color rBg = !canReroll    ? Color{75, 28, 34, 210}
+                        : hoverReroll ? Color{225, 55, 70, 255}
+                                      : Color{175, 38, 52, 245};
+            Color rBorder = canReroll ? Color{255, 170, 180, 255} : Color{130, 75, 80, 220};
+
+            DrawRectangleRec(ui.splitRerollBtn, rBg);
+            DrawRectangleLinesEx(ui.splitRerollBtn, 1.5f, rBorder);
+
+            float t1W = MeasureGameTextW(ui.font, "REROLL", 11.5f);
+            float t2W = MeasureGameTextW(ui.font, "50", 11.5f);
+            DrawGameText(ui.font, "REROLL", ui.splitRerollBtn.x + (ui.splitRerollBtn.width - t1W) * 0.5f, ui.splitRerollBtn.y + 4.0f, 11.5f, RAYWHITE);
+            DrawGameText(ui.font, "50", ui.splitRerollBtn.x + (ui.splitRerollBtn.width - t2W) * 0.5f, ui.splitRerollBtn.y + 17.0f, 11.5f, canReroll ? GOLD : LIGHTGRAY);
+        }
     }
 
     DrawEvolutionPetCard(L, ui);
