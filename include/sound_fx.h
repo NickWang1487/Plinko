@@ -1,5 +1,7 @@
 #pragma once
 #include "raylib.h"
+#include <string>
+#include <vector>
 
 struct GameAudio
 {
@@ -7,6 +9,9 @@ struct GameAudio
     bool muted = false;
     bool hasExternalBgm = false;
     Music externalBgm{};
+
+    std::vector<std::string> playlist;
+    int currentTrack = -1;
 
     Sound sfxDrop{};
     Sound sfxSplit{};
@@ -27,5 +32,6 @@ struct GameAudio
 
 void Audio_Init(GameAudio &audio);
 void Audio_Update(GameAudio &audio, float dt, bool bossActive, bool gameOver);
+void Audio_NextTrack(GameAudio &audio);
 void Audio_ToggleMute(GameAudio &audio);
 void Audio_Close(GameAudio &audio);

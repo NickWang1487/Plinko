@@ -55,8 +55,15 @@ struct UIState
     Rectangle modalBox{};
     Rectangle btnContinue{};
     Rectangle btnDesktop{};
-    Rectangle shopBoxes[4]{};
-    Rectangle splitRerollBtn; // 【新增】分裂釘買滿後的紅色重製小按鈕
+    Rectangle shopBoxes[4];
+    Rectangle splitRerollBtn;
+    Texture2D dogKingTex;
+    Texture2D whiteBearTex;
+    bool hasDogKingTex;
+    bool hasWhiteBearTex;
+    Rectangle continueBtn;
+    Rectangle restartBtn;
+    Rectangle quitBtn; // 【新增】分裂釘買滿後的紅色重製小按鈕
 };
 
 Layout ComputeLayout(int sw, int sh);
