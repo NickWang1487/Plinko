@@ -399,7 +399,7 @@ store_coin_timer:
 dec g_BossCooldown
     jg physics_start
 
-    ; 啟動 BOSS 任務：大 BOSS（第 4/8/12 隻）= 當前最高洞口分數 * 10；小 BOSS = 當前分數 * 2（保底 40）
+    ; 啟動 BOSS 任務：小 BOSS = 當前最高洞口分數 * 10；大 BOSS（第 4/8/12 隻）= 當前分數 * 2（保底 40）
     mov eax, g_BossWave
     dec eax
     xor edx, edx
@@ -414,26 +414,26 @@ dec g_BossCooldown
     cmp edx, 12
     je calc_big_boss_target
 
-    ; 小 BOSS 目標分：g_Score * 2（最低保底 40 分）
-    mov eax, g_Score
-    test eax, eax
-    jg calc_small_boss_2x
-    xor eax, eax
-
-calc_small_boss_2x:
-    shl eax, 1
-    cmp eax, 40
-    jge store_boss_target
-    mov eax, 40
-    jmp store_boss_target
-
-calc_big_boss_target:
-    ; 大 BOSS 目標分：目前最高洞口分數 * 10
+    ; 小 BOSS 目標分：目前最高洞口分數 * 10（保底 10）
     call GetMaxSlotValue
     imul eax, 10
     cmp eax, 10
     jge store_boss_target
     mov eax, 10
+    jmp store_boss_target
+
+calc_big_boss_target:
+    ; 大 BOSS 目標分：g_Score * 2（最低保底 40 分）
+    mov eax, g_Score
+    test eax, eax
+    jg calc_big_boss_2x
+    xor eax, eax
+
+calc_big_boss_2x:
+    shl eax, 1
+    cmp eax, 40
+    jge store_boss_target
+    mov eax, 40
 
 store_boss_target:
     mov g_BossTarget, eax
