@@ -10,6 +10,7 @@ constexpr int COLS = 9;
 constexpr int PIN_NORMAL = 0;
 constexpr int PIN_SPLIT = 1;
 constexpr int PIN_COIN = 2;
+constexpr int MAX_PET_STAGES = 8;
 
 struct DropVisual
 {
@@ -59,8 +60,14 @@ struct UIState
     Rectangle splitRerollBtn;
     Texture2D dogKingTex;
     Texture2D whiteBearTex;
+    Texture2D boss3Tex;
+    bool hasBoss3Tex;
     bool hasDogKingTex;
     bool hasWhiteBearTex;
+    Texture2D pet1Tex = {0};
+    bool hasPet1Tex = false;
+    Texture2D petTex[MAX_PET_STAGES]{};
+    bool hasPetTex[MAX_PET_STAGES]{};
     Rectangle continueBtn;
     Rectangle restartBtn;
     Rectangle quitBtn; // 【新增】分裂釘買滿後的紅色重製小按鈕

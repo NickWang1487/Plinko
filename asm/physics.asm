@@ -258,7 +258,7 @@ Asm_Init PROC
     mov g_BossTarget, 120
     mov g_BossProgress, 0
     mov g_BossWave, 1
-    mov g_BossCooldown, 110
+    mov g_BossCooldown, 50
 
     ; 初始化 4 項商店價格
     lea rdi, g_ShopCosts
@@ -284,11 +284,15 @@ Asm_Init PROC
     xor eax, eax
     rep stosd
 
-    ; 清空盤面（不放置任何預設特殊釘子）
+    ; 清空盤面後，放置兩顆金幣釘（配合 20 秒週期與最高槽分）
     lea rdi, g_BoardPins
     mov rcx, PIN_COUNT
     xor eax, eax
     rep stosd
+
+    lea rdi, g_BoardPins
+    mov DWORD PTR [rdi + (3 * COLS + 3) * 4], PIN_COIN
+    mov DWORD PTR [rdi + (3 * COLS + 5) * 4], PIN_COIN
 
     pop rdi
     pop rbx
@@ -392,10 +396,47 @@ store_coin_timer:
     cmp g_BossActive, 0
     jne boss_tick_active
 
-    dec g_BossCooldown
+dec g_BossCooldown
     jg physics_start
 
-    ; 啟動 BOSS 任務（依波次微調目標分與限時）
+    ; 啟動 BOSS 任務：小 BOSS = 當前最高洞口分數 * 10；大 BOSS（第 4/8/12 隻）= 當前分數 * 2（保底 40）
+    mov eax, g_BossWave
+    dec eax
+    xor edx, edx
+    mov ecx, 12
+    div ecx
+    inc edx                     ; EDX = cycleBoss (1..12)
+
+    cmp edx, 4
+    je calc_big_boss_target
+    cmp edx, 8
+    je calc_big_boss_target
+    cmp edx, 12
+    je calc_big_boss_target
+
+    ; 小 BOSS 目標分：目前最高洞口分數 * 10（保底 10）
+    call GetMaxSlotValue
+    imul eax, 10
+    cmp eax, 10
+    jge store_boss_target
+    mov eax, 10
+    jmp store_boss_target
+
+calc_big_boss_target:
+    ; 大 BOSS 目標分：g_Score * 2（最低保底 40 分）
+    mov eax, g_Score
+    test eax, eax
+    jg calc_big_boss_2x
+    xor eax, eax
+
+calc_big_boss_2x:
+    shl eax, 1
+    cmp eax, 40
+    jge store_boss_target
+    mov eax, 40
+
+store_boss_target:
+    mov g_BossTarget, eax
     mov g_BossActive, 1
     mov g_BossTimer, 105
     mov g_BossProgress, 0
@@ -410,7 +451,7 @@ boss_tick_active:
 
     ; BOSS 時間到仍未擊破 -> 失敗扣 1 HP
     mov g_BossActive, 0
-    mov g_BossCooldown, 160
+    mov g_BossCooldown, 50
     mov eax, g_HP
     cmp eax, 1
     jg boss_fail_damage
@@ -613,7 +654,7 @@ CheckBossClear PROC
 
     ; 擊敗 BOSS：給分數獎勵，不回血
     mov g_BossActive, 0
-    mov g_BossCooldown, 175
+    mov g_BossCooldown, 50
     add g_Score, 80
 
     mov eax, 9

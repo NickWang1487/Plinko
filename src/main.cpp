@@ -33,12 +33,10 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs, GameAudio &audio)
             PushEvent(logs, TextFormat("Slot +%d pts (Score: %d)", val, g_Score));
             if (audio.initialized && !audio.muted)
             {
-                if (val >= 50)
-                    PlaySound(audio.sfxSlotHigh);
-                else
-                    PlaySound(audio.sfxSlotLow);
+                PlaySound(audio.sfxSlotLow);
             }
         }
+
         else if (code == 2)
         {
             PushEvent(logs, "SPLIT PIN triggered!");
@@ -161,18 +159,71 @@ int main()
 
     Texture2D dogKingTex = {0};
     bool hasDogKingTex = false;
-    if (FileExists("assets/dog_king.png"))
+    const char *boss4Path = FileExists("boss/boss_4.png") ? "boss/boss_4.png"
+                          : (FileExists("../boss/boss_4.png") ? "../boss/boss_4.png" : nullptr);
+    if (boss4Path != nullptr)
     {
-        dogKingTex = LoadTexture("assets/dog_king.png");
+        dogKingTex = LoadTexture(boss4Path);
         hasDogKingTex = (dogKingTex.id != 0);
     }
 
     Texture2D whiteBearTex = {0};
     bool hasWhiteBearTex = false;
-    if (FileExists("assets/white_bear.png"))
+    const char *boss8Path = FileExists("boss/boss_8.png") ? "boss/boss_8.png"
+                          : (FileExists("../boss/boss_8.png") ? "../boss/boss_8.png" : nullptr);
+    if (boss8Path != nullptr)
     {
-        whiteBearTex = LoadTexture("assets/white_bear.png");
+        whiteBearTex = LoadTexture(boss8Path);
         hasWhiteBearTex = (whiteBearTex.id != 0);
+    }
+
+    Texture2D boss3Tex = {0};
+    bool hasBoss3Tex = false;
+    const char *boss12Path = FileExists("boss/boss_12.png") ? "boss/boss_12.png"
+                           : (FileExists("../boss/boss_12.png") ? "../boss/boss_12.png" : nullptr);
+    if (boss12Path != nullptr)
+    {
+        boss3Tex = LoadTexture(boss12Path);
+        hasBoss3Tex = (boss3Tex.id != 0);
+    }
+
+    Texture2D petTex[MAX_PET_STAGES]{};
+    bool hasPetTex[MAX_PET_STAGES]{};
+
+    const char *petBaseNames[MAX_PET_STAGES] = {
+        "pet_1",
+        "pet_2",
+        "pet_3",
+        "pet_4",
+        "pet_5",
+        "pet_6",
+        "pet_7",
+        "pet_8"};
+
+    const char *petExts[] = {".png", ".webp"};
+    const char *petPrefixes[] = {"pet/", "../pet/"};
+
+    for (int i = 0; i < MAX_PET_STAGES; ++i)
+    {
+        for (const char *prefix : petPrefixes)
+        {
+            for (const char *ext : petExts)
+            {
+                std::string path = std::string(prefix) + petBaseNames[i] + ext;
+                if (FileExists(path.c_str()))
+                {
+                    Texture2D tex = LoadTexture(path.c_str());
+                    if (tex.id != 0)
+                    {
+                        petTex[i] = tex;
+                        hasPetTex[i] = true;
+                        break;
+                    }
+                }
+            }
+            if (hasPetTex[i])
+                break;
+        }
     }
 
     Asm_Init();
@@ -213,6 +264,14 @@ int main()
         ui.whiteBearTex = whiteBearTex;
         ui.hasDogKingTex = hasDogKingTex;
         ui.hasWhiteBearTex = hasWhiteBearTex;
+        ui.boss3Tex = boss3Tex;
+        ui.hasBoss3Tex = hasBoss3Tex;
+
+        for (int i = 0; i < MAX_PET_STAGES; ++i)
+    {
+    ui.petTex[i] = petTex[i];
+    ui.hasPetTex[i] = hasPetTex[i];
+    }
 
         float modalW = 320.0f;
         float modalH = 220.0f;
@@ -234,11 +293,15 @@ int main()
 
         float btnW = 220.0f;
         float btnH = 48.0f;
-        float startX = (static_cast<float>(sw) - btnW) * 0.5f;
-        float startY = static_cast<float>(sh) * 0.52f;
-        ui.continueBtn = {startX, startY, btnW, btnH};
-        ui.restartBtn  = {startX, startY + 62.0f, btnW, btnH};
-        ui.quitBtn     = {startX, startY + 124.0f, btnW, btnH};
+        float gapY = 16.0f;
+        float boxH = 310.0f;
+        float goBoxY = (static_cast<float>(sh) - boxH) * 0.5f + 16.0f;
+        float totalBtnH = btnH * 2.0f + gapY;
+        float btnX = (static_cast<float>(sw) - btnW) * 0.5f;
+        float btnStartY = goBoxY + boxH - totalBtnH - 28.0f;
+
+        ui.restartBtn = {btnX, btnStartY, btnW, btnH};
+        ui.quitBtn    = {btnX, btnStartY + btnH + gapY, btnW, btnH};
 
         if (IsKeyPressed(KEY_M))
         {
@@ -499,6 +562,17 @@ int main()
     if (hasWhiteBearTex)
     {
         UnloadTexture(whiteBearTex);
+    }
+    if (hasBoss3Tex)
+    {
+        UnloadTexture(boss3Tex);
+    }
+    for (int i = 0; i < MAX_PET_STAGES; ++i)
+    {
+    if (hasPetTex[i])
+    {
+        UnloadTexture(petTex[i]);
+    }
     }
     CloseWindow();
     return 0;
