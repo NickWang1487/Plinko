@@ -84,13 +84,13 @@ static void DrawEvolutionPetCard(const Layout &L, const UIState &ui)
 
     const int thresholds[7] = {0, 2, 4, 7, 10, 14, 18};
     const char *stageNames[7] = {
-        "STG 1: PLINKO EGG",
-        "STG 2: SPROUT BUD",
-        "STG 3: SLIME BUDDY",
-        "STG 4: CUB GUARD",
-        "STG 5: CYBER KNIGHT",
-        "STG 6: MYSTIC DRAKE",
-        "STG 7: GOLDEN DRAGON"};
+        "STG 1: KIMACHI",
+        "STG 2: SAKKUKKU",
+        "STG 3: HEURIMONG",
+        "STG 4: ZUHARONG",
+        "STG 5: HONGPPIPPI",
+        "STG 6: FIM'S CLUB",
+        "STG 7: CHAEWON"};
     Color stageCols[7] = {
         SKYBLUE,
         Color{120, 235, 160, 255},
@@ -134,7 +134,7 @@ static void DrawEvolutionPetCard(const Layout &L, const UIState &ui)
     DrawCircleV({cx, cy}, 33.0f + pulse, Color{auraCol.r, auraCol.g, auraCol.b, 32});
     DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy), 33.0f + pulse, Color{auraCol.r, auraCol.g, auraCol.b, 145});
 
-if (stage >= 0 && stage < MAX_PET_STAGES && ui.hasPetTex[stage])
+    if (stage >= 0 && stage < MAX_PET_STAGES && ui.hasPetTex[stage])
     {
         Texture2D pTex = ui.petTex[stage];
         float texW = static_cast<float>(pTex.width);
@@ -269,8 +269,8 @@ if (stage >= 0 && stage < MAX_PET_STAGES && ui.hasPetTex[stage])
     DrawGameText(ui.font, stageName, cx - nameW * 0.5f, L.petBox.y + L.petBox.height - 34.0f, 12.5f, RAYWHITE);
 
     const char *nextTxt = (stage < 6)
-                             ? TextFormat("NEXT: %d/%d", g_EatCount, thresholds[stage + 1])
-                             : "MAX STAGE";
+                              ? TextFormat("NEXT: %d/%d", g_EatCount, thresholds[stage + 1])
+                              : "MAX STAGE";
     float nextW = MeasureGameTextW(ui.font, nextTxt, 10.5f);
     DrawGameText(ui.font, nextTxt, cx - nextW * 0.5f, L.petBox.y + L.petBox.height - 22.0f, 10.5f, auraCol);
 
@@ -339,12 +339,15 @@ static void DrawLeftSidebarExtras(const Layout &L, const UIState &ui)
         else if (cycleBoss == 12)
             bossLabel = "???";
 
-        auto drawBossArt = [&](Texture2D tex) {
+        auto drawBossArt = [&](Texture2D tex)
+        {
             float labelReserve = 20.0f;
             float availW = canvas.width - 8.0f;
             float availH = canvas.height - labelReserve - 6.0f;
-            if (availW < 10.0f) availW = 10.0f;
-            if (availH < 10.0f) availH = 10.0f;
+            if (availW < 10.0f)
+                availW = 10.0f;
+            if (availH < 10.0f)
+                availH = 10.0f;
 
             float texW = static_cast<float>(tex.width);
             float texH = static_cast<float>(tex.height);
@@ -426,7 +429,7 @@ static void DrawLeftSidebarExtras(const Layout &L, const UIState &ui)
     rowY += rowStep;
     DrawKeyCap(ui.font, "N", rowX, rowY, 22.0f, keyH, Color{130, 220, 160, 255});
     DrawGameText(ui.font, "Next Music", rowX + 30.0f, rowY + 3.0f, 13.5f, textCol);
-    }
+}
 
 Layout ComputeLayout(int sw, int sh)
 {
@@ -815,7 +818,7 @@ void RenderGameFrame(
 
     DrawEvolutionPetCard(L, ui);
 
-// 遊戲結束 / 12 隻 BOSS 通關結算畫面（僅保留 Restart 與 Quit）
+    // 遊戲結束 / 12 隻 BOSS 通關結算畫面（僅保留 Restart 與 Quit）
     if (g_GameOver != 0 && !ui.showSettings)
     {
         DrawRectangle(0, 0, sw, sh, Color{10, 5, 8, 195});

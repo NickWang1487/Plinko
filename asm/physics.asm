@@ -797,9 +797,16 @@ upg_heal_hp:
     jmp buy_success
 
 upg_eat_pet:
-    ; Eat 價格採指數成長（每次餵食後價格翻倍 x2）
+    ; 溫和成長：新價格 = 舊價格 * 1.25 + 10（並設上限 9999 防溢位）
     mov eax, DWORD PTR [rsi + 12]
-    shl eax, 1
+    mov ebx, eax
+    shr ebx, 2                        ; ebx = 舊價格 / 4 (25%)
+    add eax, ebx                      ; eax = 舊價格 * 1.25
+    add eax, 10                       ; 固定 +10 確保前期也有漸進感
+    cmp eax, 9999
+    jle eat_store_price
+    mov eax, 9999
+eat_store_price:
     mov DWORD PTR [rsi + 12], eax
 
     inc g_EatCount
