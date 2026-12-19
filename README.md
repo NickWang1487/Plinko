@@ -1,5 +1,7 @@
 # Plinko
 
+[English](README.md) | [繁體中文](README.zh-TW.md)
+
 Plinko is a Windows desktop arcade game built with C++, Raylib, and 64-bit MASM. Drop balls onto an 8 × 9 pegboard, earn points from the nine scoring slots, buy upgrades, raise a companion through its evolution stages, and defeat a sequence of timed bosses.
 
 ## Gameplay and objective
