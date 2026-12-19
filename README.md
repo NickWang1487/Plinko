@@ -1,80 +1,128 @@
-# Plinko 彈珠台遊戲 (Assembly Language Project)
+# Plinko
 
-本專案為組合語言課程（Assembly Language）之實作專題，結合 **32-bit x86 組合語言（NASM）** 與 **C++（Raylib）** 開發的桌上型彈珠台（Plinko）遊戲。透過底層組合語言處理核心運算與遊戲邏輯，並搭配 C++ 與 Raylib 驅動圖形渲染與手繪美術介面。
+Plinko is a Windows desktop arcade game built with C++, Raylib, and 64-bit MASM. Drop balls onto an 8 × 9 pegboard, earn points from the nine scoring slots, buy upgrades, raise a companion through its evolution stages, and defeat a sequence of timed bosses.
 
----
+## Gameplay and objective
 
-## 遊戲特色與介面設計
+- A new run starts with **150 points**, **3 HP**, and nine slots scored **2, 5, 10, 25, 100, 25, 10, 5, 2** from left to right. A ball costs **10 points** to launch.
+- Choose a launch column with the left and right arrow keys. Each ball descends one row per simulation step and moves left or right according to the board's weighted random physics. It scores when it reaches the bottom slot.
+- The board starts with two coin pins. Their reward is available during a five-second active window in each twenty-second cycle; hitting an active coin pin awards points equal to the current highest slot value.
+- Split pins create an extra ball when hit. Buy up to eight split pins; once all eight are placed, click **REROLL** to spend 50 points and reposition them.
+- Buy upgrades from the shop to improve slot values, add split pins, restore HP, or feed the companion. The companion's appearance evolves as the Eat count reaches its displayed milestones.
+- Timed boss challenges arrive in waves. Score enough during the timer to defeat the boss and earn 80 bonus points. Missing the target costs 1 HP. Every fourth boss has special artwork. Defeat boss 12 to complete the main run.
+- If no balls remain and the score is below the 10-point launch cost, the game spends one HP to restore the score to 150. If this happens with only one HP left, the run ends. The boss timer can also end the run if its failure reduces HP to zero.
+- After victory or defeat, choose **Restart** or **Quit**. **R** resets a run while gameplay is active.
 
-遊戲畫面採用三欄式版面配置與原創極簡線條手繪美術風格：
+## Controls
 
-* **中央彈珠台主舞台（Plinko Pegboard）**：模擬彈珠落下、碰撞釘陣與掉入底部不同倍率獎池的物理軌跡與計分判定。
-* **左側事件面板（Event Panel）**：即時顯示局內觸發的隨機事件、特殊加成狀態或遊戲日誌。
-* **右側商店介面（Shop Interface）**：提供玩家使用獲得的積分購買升級道具、解鎖特殊彈珠或強化盤面收益。
-* **原創手繪視覺資源**：包含自製遊戲背景、UI 面板與物件貼圖。
+| Input | Action |
+| --- | --- |
+| Left / Right arrow | Move the dropper between the nine launch columns |
+| Space | Drop a ball; holding Space repeats drops at a short interval while affordable |
+| 1–4 (top row or keypad) | Buy the corresponding shop item |
+| Left-click a shop card | Buy that item |
+| Left-click **REROLL** | When at eight split pins, spend 50 points to relocate them |
+| R | Reset the current run to its initial state |
+| Esc or click the gear | Open or close Settings |
+| Click **Continue** in Settings | Return to play |
+| Click **Back to Desktop** | Exit the game |
+| F11 | Toggle borderless full-screen and centered 1280 × 800 window modes |
+| M | Toggle audio mute |
+| N | Skip to the next music track |
+| Click **Restart** / **Quit** on the end screen | Start a fresh run / exit |
 
----
+## Shop
 
-## 技術架構 (Tech Stack)
+Prices are shown in the UI and rise for repeatable upgrades as described below. Purchases are disabled after the end screen appears.
 
-| 類別 | 採用技術 / 工具 | 用途說明 |
-| :--- | :--- | :--- |
-| **核心邏輯** | 32-bit x86 Assembly (`NASM`) | 負責關鍵數值計算、狀態判定與底層邏輯實作 |
-| **圖形與視窗** | C++ / `Raylib` | 負責視窗管理、2D 貼圖渲染、音效播放與輸入偵測 |
-| **編譯工具鏈** | `MinGW` (32-bit) | 連結 NASM 產生的目的檔（`.obj`）與 C++ 程式碼 |
-| **開發環境** | Visual Studio Code (Windows) | 程式碼編輯、Git 版本控制與本地編譯測試 |
+| Key | Item | Starting price | Effect |
+| --- | --- | ---: | --- |
+| 1 | Slot +2 | 30 | Adds 2 points to every slot; its price rises by 15 each purchase. |
+| 2 | +1 Split Pin | 75 | Adds a split pin at a random available board position; maximum 8. Its price rises by 50 each purchase. |
+| 3 | Heal +1 HP | 60 | Restores 1 HP, up to 3. Its price rises by 20 each purchase. |
+| 4 | Eat (Evolve) | 25 | Increases the companion's Eat count; price rises by 25% plus 10, capped at 9999. |
 
----
+The reroll button appears only after reaching the split-pin maximum. It costs 50 points and replaces all eight split-pin positions.
 
-## 專案目錄結構
+## Architecture
+
+The game uses a small native-code architecture with a shared state block between the C++ frontend and MASM simulation:
+
+```text
+Raylib window and frame loop (src/main.cpp)
+        ├── input, layout, presentation state, event log, asset loading
+        ├── renderer (src/renderer.cpp)
+        ├── audio manager (src/sound_fx.cpp)
+        └── C ABI bridge (include/asm_bridge.h)
+                ├── state and tables (asm/board_data.asm)
+                └── simulation and rules (asm/physics.asm)
+```
+
+### C++ and Raylib
+
+- **`src/main.cpp`** initializes the window, audio, fonts, and image assets; runs the frame loop; handles keyboard and mouse input; advances the simulation at a fixed 0.14-second interval; consumes MASM events; and cleans up resources. It also keeps presentation-only state such as animation timers and the event log.
+- **`src/renderer.cpp`** computes the three-column responsive layout and draws the board, balls, scoring slots, side panels, boss status, shop, companion card, settings dialog, and end screen. Rendering reads shared game state but does not decide game outcomes.
+- **`src/sound_fx.cpp`** creates synthesized sound effects, scans `music/` for supported tracks, loops through the playlist, and provides synthesized background music when no external track is available. Audio update and mute/track controls are managed here.
+- **`src/ime_helper.cpp`** disables the Windows input method editor for the game window.
+- **`include/game_types.h`** contains UI/layout and animation data structures plus board dimensions (8 rows, 9 columns) and the 128-ball capacity.
+- **`include/asm_bridge.h`** declares the shared state and MASM functions with C linkage so C++ can call the assembly routines.
+
+### MASM game core
+
+- **`asm/board_data.asm`** allocates the global game state, event queue, 9 slot scores, 8 × 9 pin grid, 128 ball records, shop prices, and per-cell right-movement weights.
+- **`asm/physics.asm`** owns game rules and state transitions. C++ calls `Asm_Init`, `Asm_SpawnBall`, `Asm_Step`, `Asm_BuyUpgrade`, `Asm_RerollSplitPins`, and `Asm_ClearEvent` through the bridge. It handles ball movement, random direction selection, collisions, scoring, coin timing, boss waves, HP rescue, shop effects, and end-state detection.
+- MASM reports events through parallel code/value arrays (`g_EventCodes`, `g_EventVals`) rather than drawing or playing sounds. C++ converts those events into readable log messages and audio cues.
+
+### Simulation details
+
+- The frontend calls `Asm_Step` every 0.14 seconds, or about 7.1 simulation ticks per second. The physics core stores each ball's active state and previous/current row and column; the renderer interpolates between those positions for animation.
+- Movement is randomized using a deterministic linear congruential generator and a 8 × 9 right-weight table. The outer columns are clamped so balls stay on the board.
+- Hitting a split pin spawns another ball. Coin pins are checked against the shared cycle timer. Slot values and shop prices are mutable state, so upgrades affect later rewards and boss targets.
+- Boss timers and cooldowns use simulation ticks. Ordinary boss targets are ten times the highest slot value; bosses 4, 8, and 12 use twice the current score with a 40-point minimum. Defeating a boss adds 80 points and advances the wave; failure costs one HP.
+- The event queue has capacity for 64 pending entries. The C++ event consumer clears it after processing.
+
+## Project files
 
 ```text
 Plinko/
-├── .vscode/
-│   └── c_cpp_properties.json   # VS Code C/C++ 與 Raylib 標頭檔路徑設定
-├── build.bat                   # Windows 一鍵組譯與編譯腳本
-├── logic.asm                   # x86 組合語言核心邏輯模組
-├── main.cpp                    # C++ 主程式與 Raylib 畫面渲染
-├── .gitignore                  # Git 忽略清單（排除 .exe、.obj 等編譯產物）
-└── README.md                   # 專案說明文件
+├── asm/
+│   ├── board_data.asm      # Shared data and initial tables
+│   └── physics.asm         # Simulation, score, shop, boss, and survival rules
+├── boss/                   # Boss artwork (boss_4.png, boss_8.png, boss_12.png)
+├── build/                  # MASM object files generated by build.bat
+├── include/
+│   ├── asm_bridge.h        # C++/MASM interface
+│   ├── game_types.h        # Layout, UI, and animation structures
+│   └── sound_fx.h          # Audio interface and state
+├── music/                  # Optional MP3, OGG, or WAV background tracks
+├── pet/                    # Companion stage images (pet_1.png through pet_8.png)
+├── src/
+│   ├── ime_helper.cpp      # Windows IME helper
+│   ├── main.cpp            # Initialization, input, frame loop, and event handling
+│   ├── renderer.cpp        # Layout and drawing
+│   └── sound_fx.cpp        # Music and sound effects
+├── build.bat               # MASM and C++ build script
+└── README.md
 ```
 
----
+Optional `assets/bg.png` and `assets/font.ttf` files are loaded when present. If no custom font is available, the program tries the Windows Consolas Bold font and then Raylib's default font. Boss and companion images are also optional; the UI uses drawn fallback artwork where available.
 
-## 環境建置與編譯指南
+## Build and run
 
-### 1. 前置需求
-* Windows 作業系統
-* **NASM**（Netwide Assembler，需加入系統環境變數 `PATH`）
-* **MinGW-w64 (32-bit)** 編譯器（`g++`）
-* **Raylib**（32-bit 開發函式庫與標頭檔）
+The checked-in build script targets Windows and currently expects:
 
-### 2. 取得專案（建議存放於 `C:\` 本機目錄）
-為避免 OneDrive 同步機制導致編譯時發生檔案鎖定（File-locking）或產生多餘暫存檔，請將專案 Clone 至本機 `C:\` 路徑下：
+- Visual Studio's x64 MASM assembler (`ml64.exe`) at the path configured in `build.bat`.
+- A 64-bit MinGW `g++` compiler on `PATH`.
+- Raylib headers and libraries under `C:\raylib` (the path is set by `RAYLIB_DIR` in `build.bat`).
 
-```bash
-cd C:\
-git clone [https://github.com/NickWang1487/Plinko.git](https://github.com/NickWang1487/Plinko.git)
-cd Plinko
+From the project root, run:
+
+```bat
+build.bat
 ```
 
-### 3. 編譯與執行
-在專案根目錄下直接執行 `build.bat`，或透過終端機手動編譯：
+The script creates `build/board_data.obj` and `build/physics.obj`, links the C++ sources and objects into `plinko.exe`, and launches it. To use another Visual Studio or Raylib installation, update `ML64_EXE` or `RAYLIB_DIR` in `build.bat` first. The executable expects its `boss/`, `pet/`, and optional `music/` folders to be available relative to the working directory (it also checks the parent directory for boss and pet art).
 
-```bash
-# 方式一：執行一鍵編譯腳本
-./build.bat
+## Runtime dependencies and assets
 
-# 方式二：手動組譯並連結執行檔
-nasm -f win32 logic.asm -o logic.obj
-g++ -m32 main.cpp logic.obj -o plinko.exe -lraylib -lopengl32 -lgdi32 -lwinmm
-./plinko.exe
-```
-
----
-
-## 團隊協作規範
-
-1. **禁止直接推送至 `main` 分支**：所有功能開發與 Bug 修復皆須從最新的 `main` 開立獨立分支（例如 `feat/shop-ui`、`fix/collision`）。
-2. **透過 Pull Request 合併**：完成本機測試並 Push 分支後，於 GitHub 發起 Pull Request，由專案管理員（@NickWang1487）審查並執行 Merge。
-3. **避免上傳編譯產物**：請勿將 `.exe`、`.obj` 等本機編譯產物納入版控，以維持儲存庫整潔。
+Keep `raylib.dll` beside `plinko.exe` when running a build that links the Raylib DLL. Music files in `music/` are discovered at runtime, sorted by filename, and played in sequence; supported extensions are `.mp3`, `.ogg`, and `.wav`. Missing optional images or music do not prevent the game from starting.
