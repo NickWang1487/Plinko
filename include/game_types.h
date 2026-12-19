@@ -10,7 +10,7 @@ constexpr int COLS = 9;
 constexpr int PIN_NORMAL = 0;
 constexpr int PIN_SPLIT = 1;
 constexpr int PIN_COIN = 2;
-constexpr int MAX_PET_STAGES = 8;
+constexpr int MAX_PET_STAGES = 7;
 
 struct DropVisual
 {

@@ -619,7 +619,7 @@ void RenderGameFrame(
     {
         DrawGameText(
             ui.font,
-            "Cyan=Split Pin  |  Gold=Coin Pin (20s cycle)  |  0 Pts & 0 Balls = -1 HP Rescue",
+            "Cyan=Split Pin  |  Gold=Coin Pin (20s cycle)  |  No balls & <10 Pts = Bankruptcy",
             hudX,
             hudY + 60.0f,
             14.5f,

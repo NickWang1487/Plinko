@@ -1,4 +1,4 @@
-; MASM 64-bit (ml64) - 物理步進、生存救援、BOSS 任務與 4 項商店邏輯
+; MASM 64-bit (ml64) - 物理步進、破產處理、BOSS 任務與 4 項商店邏輯
 
 MAX_BALLS       EQU 128
 ROWS            EQU 8
@@ -14,6 +14,7 @@ PIN_SPLIT  EQU 1
 PIN_COIN   EQU 2
 
 EXTERN g_Score:DWORD
+EXTERN g_HighScore:DWORD
 EXTERN g_HP:DWORD
 EXTERN g_EatCount:DWORD
 EXTERN g_GameOver:DWORD
@@ -189,7 +190,7 @@ queue_full:
 PushAsmEvent ENDP
 
 ; ---------------------------------------------------------
-; 內部輔助：檢查是否陷入無球且無錢投球的絕境（觸發 HP 救援或 Game Over）
+; 內部輔助：檢查是否破產（無球且分數低於投球成本，扣 HP 或 Game Over）
 ; ---------------------------------------------------------
 CheckSurvivalState PROC
     cmp g_GameOver, 0
@@ -232,6 +233,16 @@ Asm_ClearEvent PROC
     ret
 Asm_ClearEvent ENDP
 
+; Keep the best score reached during the current run.
+UpdateHighScore PROC
+    mov eax, g_Score
+    cmp eax, g_HighScore
+    jle high_score_done
+    mov g_HighScore, eax
+high_score_done:
+    ret
+UpdateHighScore ENDP
+
 ; ---------------------------------------------------------
 ; void Asm_Init(void)
 ; ---------------------------------------------------------
@@ -243,6 +254,7 @@ Asm_Init PROC
 
     mov g_RngSeed, 2463534242
     mov g_Score, 150
+    mov g_HighScore, 150
     mov g_HP, 3
     mov g_EatCount, 0
     mov g_GameOver, 0
@@ -399,7 +411,7 @@ store_coin_timer:
 dec g_BossCooldown
     jg physics_start
 
-    ; 啟動 BOSS 任務：小 BOSS = 當前最高洞口分數 * 10；大 BOSS（第 4/8/12 隻）= 當前分數 * 2（保底 40）
+    ; 啟動 BOSS 任務：小 BOSS = 當前最高洞口分數 * 10；大 BOSS（第 4/8/12 隻）= 本局最高分 + 2
     mov eax, g_BossWave
     dec eax
     xor edx, edx
@@ -423,17 +435,9 @@ dec g_BossCooldown
     jmp store_boss_target
 
 calc_big_boss_target:
-    ; 大 BOSS 目標分：g_Score * 2（最低保底 40 分）
-    mov eax, g_Score
-    test eax, eax
-    jg calc_big_boss_2x
-    xor eax, eax
-
-calc_big_boss_2x:
-    shl eax, 1
-    cmp eax, 40
-    jge store_boss_target
-    mov eax, 40
+    ; 大 BOSS 目標分：本局最高分 + 2
+    mov eax, g_HighScore
+    add eax, 2
 
 store_boss_target:
     mov g_BossTarget, eax
@@ -580,6 +584,7 @@ hit_coin_pin:
     call GetMaxSlotValue
     mov edx, eax
     add g_Score, edx
+    call UpdateHighScore
 
     cmp g_BossActive, 0
     je coin_push_ev
@@ -601,6 +606,7 @@ land_in_slot:
     add g_Score, eax
 
     mov edx, eax
+    call UpdateHighScore
     mov eax, 1
     call PushAsmEvent
 
@@ -656,6 +662,7 @@ CheckBossClear PROC
     mov g_BossActive, 0
     mov g_BossCooldown, 50
     add g_Score, 80
+    call UpdateHighScore
 
     mov eax, 9
     mov edx, 80
@@ -925,8 +932,12 @@ reroll_no_wrap:
 
     inc r9d
     cmp r9d, 63
-    jl reroll_find_slot
-    jmp reroll_done
+    jl reroll_scan_next
+    xor r9d, r9d
+reroll_scan_next:
+    ; There are 63 eligible cells and at most two coin pins, so a normal
+    ; cell always exists. Keep scanning until one is found to guarantee all 8.
+    jmp reroll_find_slot
 
 reroll_set_pin:
     mov DWORD PTR [rdi + rcx*4], PIN_SPLIT

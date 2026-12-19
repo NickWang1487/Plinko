@@ -79,7 +79,7 @@ static void ConsumeAsmEvents(std::vector<std::string> &logs, GameAudio &audio)
         }
         else if (code == 6)
         {
-            PushEvent(logs, TextFormat("RESCUE! -1 HP -> +150 pts (%d HP left)", val));
+            PushEvent(logs, TextFormat("BANKRUPTCY! -1 HP -> +150 pts (%d HP left)", val));
             if (audio.initialized && !audio.muted)
                 PlaySound(audio.sfxDamage);
         }
@@ -197,8 +197,7 @@ int main()
         "pet_4",
         "pet_5",
         "pet_6",
-        "pet_7",
-        "pet_8"};
+        "pet_7"};
 
     const char *petExts[] = {".png", ".webp"};
     const char *petPrefixes[] = {"pet/", "../pet/"};

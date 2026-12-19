@@ -8,6 +8,7 @@ PIN_COUNT EQU (ROWS * COLS)
 .data
 
 PUBLIC g_Score
+PUBLIC g_HighScore
 PUBLIC g_HP
 PUBLIC g_EatCount
 PUBLIC g_GameOver
@@ -33,6 +34,7 @@ PUBLIC g_EndlessMode
 PUBLIC g_CoinCycleTimer
 
 g_Score          DWORD 150
+g_HighScore      DWORD 150
 g_HP             DWORD 3
 g_EatCount       DWORD 0
 g_GameOver       DWORD 0
@@ -54,7 +56,7 @@ g_CoinCycleTimer DWORD 0
 
 ; 事件回報給 C++：
 ; 1=進槽得分, 2=觸發分裂, 3=金幣釘(val=最高槽分), 4=購買升級(val=1..5), 5=錢不夠/無法買
-; 6=HP救援(+150分), 7=GAME OVER, 8=BOSS出現(val=目標分), 9=BOSS擊破(+80分), 10=BOSS超時(-1HP), 11=12隻通關
+; 6=破產扣HP並補150分, 7=GAME OVER, 8=BOSS出現(val=目標分), 9=BOSS擊破(+80分), 10=BOSS超時(-1HP), 11=12隻通關
 g_EventCount     DWORD 0
 g_EventCodes     DWORD 64 DUP(0)
 g_EventVals      DWORD 64 DUP(0)
